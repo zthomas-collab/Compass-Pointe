@@ -241,6 +241,13 @@ describe("pipeline and state machine", () => {
     const forProvider = await getApplicationForStaff(db, provider, id);
     expect(forProvider.capacity).toBe("provider");
     expect(forProvider.referredOrgName).toBe("[TEST] Provider P");
+    // The provider's direct in-app referral retains the full request; only the separate GHL mapper is redacted.
+    expect(forProvider).toMatchObject({
+      applicantName: "[TEST] app-a@example.test",
+      applicantEmail: "app-a@example.test",
+      situation: expect.stringContaining(MARKER),
+      contactPhone: "(828) 555-0199",
+    });
     expect(forProvider.events.some((e) => e.type === "ROUTED")).toBe(false);
     await addApplicationNote(db, provider, id, "Contacted the household; crew scheduled.", false);
     await transitionApplication(db, provider, { applicationId: id, to: "IN_PROGRESS", note: "Work started", visibleToApplicant: "on" });
