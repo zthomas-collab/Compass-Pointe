@@ -81,6 +81,18 @@ export function postgresDriver(pool: Pool): Driver {
       let client: import("pg").Client | null = null;
       let stopped = false;
       let delay = 500;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      // A dropped connection, or a failed attempt to re-establish one, schedules the next attempt with backoff until
+      // stopped. Events sent while disconnected are lost; browsers resync when their stream reconnects.
+      const retry = () => {
+        if (stopped || timer) return;
+        timer = setTimeout(() => {
+          timer = null;
+          void connect().catch(() => retry());
+        }, delay);
+        timer.unref?.();
+        delay = Math.min(delay * 2, 30_000);
+      };
       const connect = async (): Promise<void> => {
         if (stopped) return;
         const c = new Client(pool.options);
@@ -88,20 +100,29 @@ export function postgresDriver(pool: Pool): Driver {
           if (n.channel === channel && n.payload) onPayload(n.payload);
         });
         c.on("error", () => {
-          // Dropped connection: reconnect with backoff. Events sent while disconnected are lost; browsers resync on reconnect.
           c.end().catch(() => undefined);
-          if (client === c) client = null;
-          if (!stopped) setTimeout(() => void connect().catch(() => undefined), delay);
-          delay = Math.min(delay * 2, 30_000);
+          if (client !== c) return; // a failed attempt: its connect() rejects and the caller retries
+          client = null;
+          retry();
         });
-        await c.connect();
-        await c.query(`LISTEN ${channel}`);
+        try {
+          await c.connect();
+          await c.query(`LISTEN ${channel}`);
+        } catch (err) {
+          c.end().catch(() => undefined);
+          throw err;
+        }
+        if (stopped) {
+          await c.end().catch(() => undefined);
+          return;
+        }
         client = c;
         delay = 500;
       };
       await connect();
       return async () => {
         stopped = true;
+        if (timer) clearTimeout(timer);
         await client?.end().catch(() => undefined);
       };
     },

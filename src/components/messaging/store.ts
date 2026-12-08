@@ -46,6 +46,8 @@ export const MAX_WINDOWS = 3;
 const TYPING_SEND_EVERY_MS = 3000;
 const TYPING_SHOW_MS = 5000;
 const READ_DEBOUNCE_MS = 500;
+/** Pages of 100 a thread re-reads after a reconnect before it is reloaded from its newest page instead. */
+const RESYNC_MAX_PAGES = 10;
 
 const emptyThread = (): ThreadState => ({
   loaded: false, loading: false, error: null, conversation: null, messages: [], hasOlder: false,
@@ -163,16 +165,28 @@ export class MessagingStore {
     es.addEventListener("presence", (e) => this.onPresence(JSON.parse((e as MessageEvent).data)));
   }
 
-  /** After a reconnect: refresh the inbox and fetch what open threads missed. */
+  /**
+   * After a reconnect: refresh the inbox, then re-read every loaded thread from its oldest loaded message, so the
+   * thread gets both the messages it missed and the deletions of messages it already shows. A thread that fell
+   * too far behind is reloaded from its newest page instead.
+   */
   private async resync() {
     await this.refreshConversations();
     for (const [id, t] of Object.entries(this.state.threads)) {
       if (!t.loaded) continue;
-      const last = t.messages.filter((m) => !m.pending).at(-1)?.seq ?? 0;
+      const first = t.messages.find((m) => !m.pending)?.seq;
+      let after = first ? first - 1 : 0;
       try {
-        const page = await api<ThreadPage>(`/api/messages/conversations/${id}/messages?afterSeq=${last}&limit=100`);
-        this.mergeMessages(id, page.messages);
-        this.setThread(id, { readByOrg: page.readByOrg, canPost: page.canPost });
+        let caughtUp = false;
+        for (let i = 0; i < RESYNC_MAX_PAGES; i++) {
+          const page = await api<ThreadPage>(`/api/messages/conversations/${id}/messages?afterSeq=${after}&limit=100`);
+          this.mergeMessages(id, page.messages);
+          this.setThread(id, { readByOrg: page.readByOrg, canPost: page.canPost });
+          const last = page.messages.at(-1)?.seq;
+          if (!page.hasNewer || last === undefined) { caughtUp = true; break; }
+          after = last;
+        }
+        if (!caughtUp) await this.loadThread(id, true);
       } catch { /* the conversation may be gone */ }
     }
   }
