@@ -6,6 +6,7 @@
  *   npm run db:seed                       # synthetic demo data (labelled [SYNTHETIC])
  *   npm run admin:grant -- <email> [PLATFORM_ADMIN|SECURITY_ADMIN|ROAD_VERIFIER] "<reason>"
  *   npm run notifications:send [-- --watch]   # deliver queued email (needs EMAIL_TRANSPORT=smtp, SMTP_URL, EMAIL_FROM)
+ *   npm run maintenance [-- --watch]          # purge expired unsent message attachments (the app also runs this hourly)
  *   npm run mfa:reset -- <email> "<how identity was verified>"   # lost device and no recovery codes
  */
 import { createDriver, type Driver, type Tx } from "../src/server/db";
@@ -19,6 +20,7 @@ import { addNeed, createProject, submitProject } from "../src/server/modules/pro
 import { linkProjectToEvent } from "../src/server/modules/eventlinks";
 import { uploadSiteImage } from "../src/server/modules/images";
 import { getObjectStore } from "../src/server/storage";
+import { MAINTENANCE_INTERVAL_MS, runMaintenance } from "../src/server/maintenance";
 import { dumpAllData, resetBlockedReason, resolveResetTarget, wipeData } from "../src/server/reset";
 import { grantPlatformRole } from "../src/server/modules/organizations";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -363,6 +365,16 @@ async function main() {
       } while (watch);
       await db.close();
     }
+  } else if (cmd === "maintenance") {
+    const db = await createDriver();
+    await migrate(db);
+    const watch = args.includes("--watch");
+    do {
+      const r = await runMaintenance(db, getObjectStore());
+      console.log(JSON.stringify({ at: new Date().toISOString(), task: "maintenance", ...r }));
+      if (watch) await new Promise((res) => setTimeout(res, MAINTENANCE_INTERVAL_MS));
+    } while (watch);
+    await db.close();
   } else if (cmd === "mfa-reset") {
     const [email, reason] = args;
     if (!email || !reason) throw new Error('Usage: npm run mfa:reset -- <email> "<how identity was verified>"');
@@ -374,7 +386,7 @@ async function main() {
   } else if (cmd === "reset") {
     await resetCommand(args);
   } else {
-    console.log("Commands: migrate | seed | reset | grant <email> [role] [reason] | mfa-reset <email> <reason> | notifications [--watch]");
+    console.log("Commands: migrate | seed | reset | grant <email> [role] [reason] | mfa-reset <email> <reason> | notifications [--watch] | maintenance [--watch]");
     process.exitCode = 1;
   }
 }

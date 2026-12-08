@@ -164,7 +164,7 @@ type MessagingState = {
 
 
 
-- **Stale uploads**: unsent attachments are cleared when their uploader next uploads, and `purgeStaleAttachments` clears everyone's, but nothing schedules it yet. Run it from the existing notifications worker or a daily job.
+- **Stale uploads** are purged hourly inside every app server (`src/instrumentation.ts` → `src/server/maintenance.ts`; first run one minute after start; safe on several servers). `npm run maintenance [-- --watch]` runs the same work for cron or a worker; set `MAINTENANCE_SCHEDULE=off` on the app when you do. Uploaders' own expired files are also cleared on their next upload.
 - **Presence in the inbox list** is known only for conversations opened this session (presence is fetched per thread).
 - **Concurrency tests** run on PGlite, which is single-connection, so "simultaneous" calls are serialized there. Correctness under real concurrency rests on the unique indexes and row locks; add them to the existing real-PostgreSQL concurrency test.
 - **Vendor onboarding**: approval currently requires a primary service type (map legend) and nonprofit-oriented verification. Decide what verifying a vendor means and whether vendors appear on the public map or in Contacts (today they would if consented).
