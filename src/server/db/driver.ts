@@ -1,6 +1,9 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { Pool } from "pg";
 
+/** Stops a LISTEN started with Driver.listen. */
+export type Unlisten = () => Promise<void>;
+
 /** Minimal query surface shared by the PGlite (dev/test) and node-postgres (production) drivers. */
 export interface Tx {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
@@ -10,8 +13,15 @@ export interface Driver {
   readonly kind: "pglite" | "postgres";
   exec(sql: string): Promise<void>;
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /**
+   * Receives NOTIFY payloads on a channel (delivered after the notifying transaction commits). Used by the real-time
+   * hub. On PostgreSQL this holds one dedicated connection outside the pool and reconnects if it drops.
+   */
+  listen(channel: string, onPayload: (payload: string) => void): Promise<Unlisten>;
   close(): Promise<void>;
 }
+
+const CHANNEL_RE = /^[a-z_][a-z0-9_]{0,62}$/;
 
 export function pgliteDriver(pg: PGlite): Driver {
   return {
@@ -28,6 +38,11 @@ export function pgliteDriver(pg: PGlite): Driver {
           },
         }),
       );
+    },
+    async listen(channel, onPayload) {
+      if (!CHANNEL_RE.test(channel)) throw new Error("invalid channel");
+      const stop = await pg.listen(channel, onPayload);
+      return async () => stop();
     },
     async close() {
       await pg.close();
@@ -59,6 +74,36 @@ export function postgresDriver(pool: Pool): Driver {
       } finally {
         client.release();
       }
+    },
+    async listen(channel, onPayload) {
+      if (!CHANNEL_RE.test(channel)) throw new Error("invalid channel");
+      const { Client } = await import("pg");
+      let client: import("pg").Client | null = null;
+      let stopped = false;
+      let delay = 500;
+      const connect = async (): Promise<void> => {
+        if (stopped) return;
+        const c = new Client(pool.options);
+        c.on("notification", (n) => {
+          if (n.channel === channel && n.payload) onPayload(n.payload);
+        });
+        c.on("error", () => {
+          // Dropped connection: reconnect with backoff. Events sent while disconnected are lost; browsers resync on reconnect.
+          c.end().catch(() => undefined);
+          if (client === c) client = null;
+          if (!stopped) setTimeout(() => void connect().catch(() => undefined), delay);
+          delay = Math.min(delay * 2, 30_000);
+        });
+        await c.connect();
+        await c.query(`LISTEN ${channel}`);
+        client = c;
+        delay = 500;
+      };
+      await connect();
+      return async () => {
+        stopped = true;
+        await client?.end().catch(() => undefined);
+      };
     },
     async close() {
       await pool.end();
