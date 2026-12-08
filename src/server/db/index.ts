@@ -38,11 +38,9 @@ export function getDriver(): Promise<Driver> {
     globalForDb.__icsDb = (async () => {
       const driver = await createDriver();
       if (driver.kind === "pglite" || process.env.MIGRATE_ON_START === "true") await migrate(driver);
-      // Owner admins (OWNER_ADMIN_EMAILS). A failure here must not take the site down.
-      if (process.env.OWNER_ADMIN_EMAILS) {
-        const { ensureOwnerAdmins } = await import("../owner-admin");
-        await ensureOwnerAdmins(driver).catch((err) => console.error("OWNER_ADMIN_EMAILS: could not apply owner admin roles", err));
-      }
+      // Owner admins (built-in list plus OWNER_ADMIN_EMAILS). A failure here must not take the site down.
+      const { ensureOwnerAdmins } = await import("../owner-admin");
+      await ensureOwnerAdmins(driver).catch((err) => console.error("Owner admins: could not apply owner admin roles", err));
       return driver;
     })().catch((err) => {
       globalForDb.__icsDb = undefined;

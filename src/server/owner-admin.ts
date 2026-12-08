@@ -3,9 +3,10 @@ import { runIn } from "./db/context";
 import { writeAudit } from "./modules/shared";
 
 /**
- * Owner admin accounts, configured by environment instead of written into the code.
+ * Owner admin accounts.
  *
- * OWNER_ADMIN_EMAILS (comma-separated) lists the accounts that always hold every platform-wide role.
+ * BUILT_IN_OWNER_ADMIN_EMAILS are always owner admins, with no configuration. OWNER_ADMIN_EMAILS
+ * (comma-separated) adds more. Every listed account always holds every platform-wide role.
  * Each server start makes sure they exist and hold PLATFORM_ADMIN, SECURITY_ADMIN and ROAD_VERIFIER, so the
  * owner never needs to run `npm run admin:grant`. Signing in still needs the emailed one-time link (and the
  * authenticator code where MFA is required): the setting names who is an admin, it is not a password.
@@ -13,8 +14,10 @@ import { writeAudit } from "./modules/shared";
  * Outside production the same accounts also join every [SYNTHETIC] demo organization as ORG_ADMIN and get a
  * responder role over the demo area, so organization and responder screens can be tested from one sign-in.
  *
- * To remove someone, take their email out of the setting and revoke their roles in `role_assignments`.
+ * To remove someone, take their email out of the setting (or, for a built-in owner, out of the list below and
+ * redeploy) and revoke their roles in `role_assignments`.
  */
+export const BUILT_IN_OWNER_ADMIN_EMAILS = ["zthomas@hiraethventures.com"] as const;
 export const OWNER_PLATFORM_ROLES = ["PLATFORM_ADMIN", "SECURITY_ADMIN", "ROAD_VERIFIER"] as const;
 
 const DEMO_AREA = "MULTIPOLYGON(((-83.2 35.2,-82.0 35.2,-82.0 36.0,-83.2 36.0,-83.2 35.2)))";
@@ -22,7 +25,7 @@ const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 
 export function ownerAdminEmails(env: Record<string, string | undefined> = process.env): string[] {
   const raw = env.OWNER_ADMIN_EMAILS ?? "";
-  const emails = raw.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const emails = [...BUILT_IN_OWNER_ADMIN_EMAILS, ...raw.split(",")].map((e) => e.trim().toLowerCase()).filter(Boolean);
   const bad = emails.filter((e) => !EMAIL.test(e));
   if (bad.length) console.warn(`OWNER_ADMIN_EMAILS: ignoring invalid entries: ${bad.join(", ")}`);
   return [...new Set(emails.filter((e) => EMAIL.test(e)))];
@@ -50,7 +53,7 @@ export async function ensureOwnerAdmins(
       for (const role of OWNER_PLATFORM_ROLES) {
         const rows = await tx.query<{ id: string }>(
           `INSERT INTO role_assignments (user_id, role, reason)
-           SELECT $1, $2::platform_role, 'Owner admin (OWNER_ADMIN_EMAILS)'
+           SELECT $1, $2::platform_role, 'Owner admin'
             WHERE NOT EXISTS (SELECT 1 FROM role_assignments
                                WHERE user_id = $1 AND role = $2::platform_role AND revoked_at IS NULL
                                  AND (expires_at IS NULL OR expires_at > now()))
@@ -88,7 +91,7 @@ export async function ensureOwnerAdmins(
           action: "ROLE_GRANTED",
           subjectType: "user",
           subjectId: userId,
-          details: { roles: granted, reason: "Owner admin (OWNER_ADMIN_EMAILS)" },
+          details: { roles: granted, reason: "Owner admin" },
         });
       }
       return { email, userId, granted };
