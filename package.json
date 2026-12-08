@@ -16,6 +16,7 @@
     "admin:grant": "tsx scripts/cli.ts grant",
     "mfa:reset": "tsx scripts/cli.ts mfa-reset",
     "notifications:send": "tsx scripts/cli.ts notifications",
+    "maintenance": "tsx scripts/cli.ts maintenance",
     "check": "npm run lint && npm run typecheck && npm test",
     "bench:viewport": "tsx scripts/bench-viewport.ts",
     "zips:import": "tsx scripts/cli.ts zips",

@@ -8,6 +8,11 @@ import { privilegedMfaRequired } from "@/server/modules/organizations";
 import { signOutAction } from "./auth/actions";
 import { BrandLogo, BrandMark } from "@/components/brand";
 import { MobileMenu } from "@/components/mobile-menu";
+import { MessagingProvider } from "@/components/messaging/provider";
+import { MessagesLink } from "@/components/messaging/messages-link";
+import { ChatDock } from "@/components/messaging/chat-dock";
+import { getDriver } from "@/server/db";
+import { canUseMessaging } from "@/server/modules/messaging";
 
 const serif = Cormorant_Garamond({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-serif-face", display: "swap" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans-face", display: "swap" });
@@ -40,10 +45,11 @@ function SiteLinks({ className }: { className: string }) {
 }
 
 /** Account links: sign in and register when signed out; dashboard, security, admin and sign out when signed in. */
-function AccountLinks({ user, isAdmin, className }: { user: boolean; isAdmin: boolean; className: string }) {
+function AccountLinks({ user, isAdmin, messaging, className }: { user: boolean; isAdmin: boolean; messaging: boolean; className: string }) {
   return user ? (
     <>
       <Link href="/dashboard" className={className}>Dashboard</Link>
+      {messaging && <MessagesLink className={`${className} xl:hidden`} />}
       <Link href="/account/security" className={className}>Security</Link>
       {isAdmin && <Link href="/admin" className={className}>Admin</Link>}
       <form action={signOutAction}>
@@ -60,10 +66,15 @@ function AccountLinks({ user, isAdmin, className }: { user: boolean; isAdmin: bo
   );
 }
 
+function MaybeMessaging({ enabled, me, children }: { enabled: boolean; me: { userId: string; name: string } | null; children: React.ReactNode }) {
+  return enabled && me ? <MessagingProvider me={me}>{children}</MessagingProvider> : <>{children}</>;
+}
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   const needsMfa = Boolean(user && isPrivileged(user) && !user.mfaEnrolled && privilegedMfaRequired());
   const isAdmin = user?.platformRoles.includes("PLATFORM_ADMIN") || user?.countyAdmin;
+  const messaging = user ? await canUseMessaging(await getDriver(), user.id) : false;
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable}`}>
       <head>
@@ -71,6 +82,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <style id="brand-theme" dangerouslySetInnerHTML={{ __html: brandCss(brand) }} />
       </head>
       <body className="flex min-h-full flex-col">
+        <MaybeMessaging enabled={messaging} me={user ? { userId: user.id, name: user.displayName } : null}>
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">
           Skip to content
         </a>
@@ -103,7 +115,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <SiteLinks className={navLink} />
             </div>
             <div className="hidden items-center gap-x-2 xl:flex">
-              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} className={navLink} />
+              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} messaging={messaging} className={navLink} />
             </div>
             {/* Phones and tablets: one compact Menu button so the search and "Find Help Near Me" stay near the top. Works without JavaScript. */}
             <MobileMenu
@@ -111,16 +123,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               panelClassName="absolute right-0 z-50 mt-2 grid w-64 gap-1 rounded-lg border border-line bg-brand p-2 shadow-lg"
             >
               <SiteLinks className={`${navLink} block min-h-11 py-2.5 text-base`} />
-              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} className={`${navLink} block min-h-11 py-2.5 text-base`} />
+              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} messaging={messaging} className={`${navLink} block min-h-11 py-2.5 text-base`} />
             </MobileMenu>
           </nav>
         </header>
         <main id="main" className="flex flex-1 flex-col">{children}</main>
+        {messaging && <ChatDock />}
         <footer className="border-t border-line bg-surface px-4 py-3 text-center text-xs text-muted">
           <strong className="text-ink">{brand.name}</strong> is a nonprofit. Information is provided by
           participating organizations — always check timestamps. Road and resource reports are not official government
           notices. <Link className="text-brand underline" href="/safety">Safety &amp; corrections</Link>
         </footer>
+        </MaybeMessaging>
       </body>
     </html>
   );

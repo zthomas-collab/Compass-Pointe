@@ -35,6 +35,7 @@ export const ORG_TYPES = [
   "SERVICE_PROVIDER",
   "CONTRACTOR",
   "COMMUNITY_ORGANIZATION",
+  "VENDOR",
 ] as const;
 export type OrgType = (typeof ORG_TYPES)[number];
 export const ORG_TYPE_LABELS: Record<OrgType, string> = {
@@ -44,6 +45,7 @@ export const ORG_TYPE_LABELS: Record<OrgType, string> = {
   SERVICE_PROVIDER: "Service provider",
   CONTRACTOR: "Contractor",
   COMMUNITY_ORGANIZATION: "Community organization",
+  VENDOR: "Vendor",
 };
 
 export const VISIBILITY_RANK: Record<Visibility, number> = {

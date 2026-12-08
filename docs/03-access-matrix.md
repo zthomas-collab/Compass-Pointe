@@ -15,6 +15,10 @@
 
 Verification (org status) and operational authority (responder role) are independent: an approved nonprofit does **not** see responder-only logistics unless a member also holds a scoped responder assignment.
 
+## Trading Post and messaging (migrations 0020–0022; tested in `tests/trading-post.test.ts`, `tests/messaging.test.ts`, `tests/realtime.test.ts`)
+
+Trading Post: only active NONPROFIT organizations; ORG_ADMIN/EDITOR act, VIEWER reads; never public. Messaging: conversations belong to organizations; members read, ORG_ADMIN/EDITOR post; direct conversations only between two active VENDOR organizations; platform administrators have no read access. Full matrices: [design](superpowers/specs/2026-12-08-trading-post-and-messaging-design.md#access-matrix).
+
 ## Offers sent to an organization (migration 0017; tested in `tests/giving-db.test.ts`, `tests/org-offers.test.ts`)
 
 | Viewer | Offer and giver contact details | May act |
