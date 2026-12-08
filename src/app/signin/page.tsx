@@ -6,7 +6,7 @@ import { RegisterForm } from "@/components/service-forms";
 import { getDriver } from "@/server/db";
 import { listServiceTypes } from "@/server/modules/directory";
 import { getCurrentUser } from "@/server/session";
-import { registerAction, requestSignInAction } from "../auth/actions";
+import { registerAction, signInAction } from "../auth/actions";
 
 export const metadata: Metadata = { title: "For organizations — sign in or register" };
 export const dynamic = "force-dynamic";
@@ -42,11 +42,8 @@ export default async function OrganizationAccessPage({ searchParams }: { searchP
       <div className="card rounded-t-none border-t-0 p-4">
         {active === "signin" ? (
           <>
-            <p className="mb-3 text-sm text-muted">
-              Already registered? Enter your work email and we&apos;ll send a one-time sign-in link.{" "}
-              <strong>Never got (or lost) your confirmation email?</strong> Enter the same email — we&apos;ll send a new confirmation link.
-            </p>
-            <SignInForm action={requestSignInAction} />
+            <p className="mb-3 text-sm text-muted">Already registered? Sign in with your email and password.</p>
+            <SignInForm action={signInAction} emailLabel="Work email" />
             <p className="mt-4 text-sm">
               New here? <Link className="font-semibold text-brand underline" href="/signin?tab=register">Register your organization</Link> — it takes about 3 minutes.
             </p>
@@ -54,7 +51,7 @@ export default async function OrganizationAccessPage({ searchParams }: { searchP
         ) : (
           <>
             <ol className="mb-4 grid gap-2 text-sm sm:grid-cols-3" aria-label="How approval works">
-              <li className="rounded-lg bg-neutral-bg p-2"><strong>1. Register</strong><br />and confirm your email</li>
+              <li className="rounded-lg bg-neutral-bg p-2"><strong>1. Register</strong><br />and choose a password</li>
               <li className="rounded-lg bg-neutral-bg p-2"><strong>2. We verify</strong><br />and confirm your service type (target 48 h)</li>
               <li className="rounded-lg bg-neutral-bg p-2"><strong>3. Publish</strong><br />your locations immediately</li>
             </ol>
@@ -66,13 +63,6 @@ export default async function OrganizationAccessPage({ searchParams }: { searchP
         )}
       </div>
 
-      {process.env.NODE_ENV !== "production" && (
-        <p className="mt-4 rounded-md bg-warn-bg p-3 text-sm text-warn">
-          Development authentication: emails are not sent. Open{" "}
-          <a className="underline" href="/dev/outbox">/dev/outbox</a> to follow links. A managed auth provider with MFA
-          must replace this before production.
-        </p>
-      )}
     </div>
   );
 }

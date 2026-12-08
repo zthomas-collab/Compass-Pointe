@@ -25,7 +25,7 @@ import {
   uploadApplicationDocument,
   withdrawApplication,
 } from "@/server/modules/assistance";
-import { confirmEmail, registerPublicAccount, requestSignIn } from "@/server/modules/identity";
+import { registerPublicAccount, resolveSession, signInWithPassword } from "@/server/modules/identity";
 import type { Scanner } from "@/server/scanner";
 import { LocalObjectStore } from "@/server/storage";
 import { freshDb } from "./helpers/db";
@@ -81,32 +81,31 @@ async function approved(owner?: string, over: Record<string, unknown> = {}): Pro
 }
 
 describe("public account sign-up", () => {
-  const latest = async (email: string) =>
-    (await sys((tx) => tx.query<{ subject: string; body_text: string }>(`SELECT subject, body_text FROM notification_jobs WHERE recipient_email = $1 ORDER BY created_at DESC LIMIT 1`, [email])))[0];
+  const pw = { password: "resident password 1", passwordConfirm: "resident password 1" };
 
-  it("requires accepting the privacy notice", async () => {
-    expect(await code(registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test" }))).toBe("VALIDATION");
+  it("requires accepting the privacy notice and a matching password", async () => {
+    expect(await code(registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test", ...pw }))).toBe("VALIDATION");
+    expect(await code(registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test", acceptTerms: "on", password: "short", passwordConfirm: "short" }))).toBe("VALIDATION");
+    expect(await code(registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test", acceptTerms: "on", ...pw, passwordConfirm: "different password" }))).toBe("VALIDATION");
   });
 
-  it("a new address gets a confirmation link that confirms the email and signs in; a known address gets a sign-in link, indistinguishably", async () => {
-    await registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test", acceptTerms: "on" });
-    const mail = await latest("pat@example.test");
-    expect(mail.body_text).toContain("/auth/confirm?token=");
-    const token = mail.body_text.match(/token=([A-Za-z0-9_-]+)/)![1];
-    const { sessionToken, userId } = await confirmEmail(db, token);
-    expect(sessionToken.length).toBeGreaterThan(20);
-    const verified = await sys((tx) => tx.query(`SELECT 1 FROM users WHERE id = $1 AND email_verified_at IS NOT NULL`, [userId]));
-    expect(verified).toHaveLength(1);
-    // Registering again with a confirmed address sends a sign-in link and gives the caller the same (silent) result.
-    await expect(registerPublicAccount(db, { displayName: "Someone Else", email: "pat@example.test", acceptTerms: "on" })).resolves.toBeUndefined();
-    expect((await latest("pat@example.test")).body_text).toContain("/auth/callback?token=");
-    await requestSignIn(db, "pat@example.test");
+  it("creates the account and signs in at once, with no email; the password then signs in", async () => {
+    const { sessionToken, userId } = await registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test", acceptTerms: "on", ...pw });
+    expect((await resolveSession(db, sessionToken))?.id).toBe(userId);
+    const mail = await sys((tx) => tx.query(`SELECT 1 FROM notification_jobs WHERE recipient_email = 'pat@example.test'`));
+    expect(mail).toHaveLength(0);
+    expect((await signInWithPassword(db, { email: "pat@example.test", password: pw.password })).userId).toBe(userId);
+  });
+
+  it("an email that already has an account cannot sign up again, and its password is unchanged", async () => {
+    expect(await code(registerPublicAccount(db, { displayName: "Someone Else", email: "pat@example.test", acceptTerms: "on", password: "another password 9", passwordConfirm: "another password 9" }))).toBe("VALIDATION");
+    expect((await signInWithPassword(db, { email: "pat@example.test", password: pw.password })).userId).toBeTruthy();
   });
 });
 
 describe("submission and routing", () => {
-  it("an unconfirmed email cannot apply", async () => {
-    const id = await sys(async (tx) => (await tx.query<{ id: string }>(`INSERT INTO users (email, display_name) VALUES ('unverified@example.test', 'Un Verified') RETURNING id`))[0].id);
+  it("a disabled account cannot apply", async () => {
+    const id = await sys(async (tx) => (await tx.query<{ id: string }>(`INSERT INTO users (email, display_name, status) VALUES ('disabled@example.test', 'Dis Abled', 'DISABLED') RETURNING id`))[0].id);
     expect(await code(submitApplication(db, id, form()))).toBe("UNAUTHENTICATED");
   });
 
@@ -435,7 +434,7 @@ describe("documents", () => {
 describe("production readiness gate", () => {
   const full = {
     NODE_ENV: "production", ASSISTANCE_ENABLED: "true", EMAIL_TRANSPORT: "smtp", SMTP_URL: "smtps://u:p@smtp.example.org:465",
-    EMAIL_FROM: "Crisis Compass <no-reply@example.org>", AUTH_PROVIDER: "magic-link-mfa", MFA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+    EMAIL_FROM: "Crisis Compass <no-reply@example.org>", MFA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
     S3_BUCKET: "private", SCANNER: "clamd", CLAMD_HOST: "clam",
   };
 
@@ -447,7 +446,7 @@ describe("production readiness gate", () => {
   it("production stays closed until every protection is configured", () => {
     expect(assistanceReadiness({ NODE_ENV: "production" }).ready).toBe(false);
     expect(assistanceReadiness(full).ready).toBe(true);
-    for (const missing of ["ASSISTANCE_ENABLED", "EMAIL_TRANSPORT", "AUTH_PROVIDER", "MFA_ENCRYPTION_KEY"] as const) {
+    for (const missing of ["ASSISTANCE_ENABLED", "EMAIL_TRANSPORT", "MFA_ENCRYPTION_KEY"] as const) {
       const env: Record<string, string | undefined> = { ...full, [missing]: undefined };
       expect(assistanceReadiness(env).ready, missing).toBe(false);
     }

@@ -14,6 +14,7 @@
     "db:seed": "tsx scripts/cli.ts seed",
     "db:reset": "tsx scripts/cli.ts reset",
     "admin:grant": "tsx scripts/cli.ts grant",
+    "password:set": "tsx scripts/cli.ts password",
     "mfa:reset": "tsx scripts/cli.ts mfa-reset",
     "notifications:send": "tsx scripts/cli.ts notifications",
     "maintenance": "tsx scripts/cli.ts maintenance",

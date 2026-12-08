@@ -5,6 +5,7 @@
  *   npm run db:migrate
  *   npm run db:seed                       # synthetic demo data (labelled [SYNTHETIC])
  *   npm run admin:grant -- <email> [PLATFORM_ADMIN|SECURITY_ADMIN|ROAD_VERIFIER] "<reason>"
+ *   npm run password:set -- <email> "<password>" ["<reason>"]
  *   npm run notifications:send [-- --watch]   # deliver queued email (needs EMAIL_TRANSPORT=smtp, SMTP_URL, EMAIL_FROM)
  *   npm run maintenance [-- --watch]          # purge expired unsent message attachments (the app also runs this hourly)
  *   npm run mfa:reset -- <email> "<how identity was verified>"   # lost device and no recovery codes
@@ -23,6 +24,7 @@ import { getObjectStore } from "../src/server/storage";
 import { MAINTENANCE_INTERVAL_MS, runMaintenance } from "../src/server/maintenance";
 import { dumpAllData, resetBlockedReason, resolveResetTarget, wipeData } from "../src/server/reset";
 import { grantPlatformRole } from "../src/server/modules/organizations";
+import { setPassword } from "../src/server/modules/identity";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
@@ -349,6 +351,14 @@ async function main() {
     const id = await grantPlatformRole(db, { email, role: role as "PLATFORM_ADMIN", reason });
     console.log(`Granted ${role} to ${email} (user ${id}). Sign in at /signin.`);
     await db.close();
+  } else if (cmd === "password") {
+    const [email, password, reason = "Set via CLI"] = args;
+    if (!email || !password) throw new Error('Usage: npm run password:set -- <email> "<password>" ["<reason>"]');
+    const db = await createDriver();
+    await migrate(db);
+    await setPassword(db, email, password, reason);
+    console.log(`Password set for ${email}. Sign in at /signin.`);
+    await db.close();
   } else if (cmd === "notifications") {
     const transport = createTransport();
     if (!transport.delivers) {
@@ -386,7 +396,7 @@ async function main() {
   } else if (cmd === "reset") {
     await resetCommand(args);
   } else {
-    console.log("Commands: migrate | seed | reset | grant <email> [role] [reason] | mfa-reset <email> <reason> | notifications [--watch] | maintenance [--watch]");
+    console.log("Commands: migrate | seed | reset | grant <email> [role] [reason] | password <email> <password> [reason] | mfa-reset <email> <reason> | notifications [--watch] | maintenance [--watch]");
     process.exitCode = 1;
   }
 }

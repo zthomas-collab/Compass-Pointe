@@ -22,7 +22,7 @@ Not a CRM, case-management or emergency-dispatch system. The map shows resources
 
 First vertical slice (Phases 0–2 + part of 3):
 
-- ✅ One "For organizations" page with **Sign in** and **Register** tabs; registration → email confirmation → platform-admin verification (SOP-001) → suspension/reinstatement (SOP-012)
+- ✅ One "For organizations" page with **Sign in** and **Register** tabs; email + password sign-in; registration (signed in at once, no email step) → platform-admin verification (SOP-001) → suspension/reinstatement (SOP-012)
 - ✅ Staging site and resource CRUD with four visibility levels, one-tap availability updates, corrections, append-only history and audit log
 - ✅ Visibility enforced in PostgreSQL (roles, RLS, public read-model views, triggers) and in services
 - ✅ Public MapLibre map with clustering, filters, text search, "near me", list view, stale-data banner, freshness ("Unconfirmed" after the category interval)
@@ -40,10 +40,9 @@ First vertical slice (Phases 0–2 + part of 3):
 ```bash
 npm install
 npm run db:seed
-npm run admin:grant -- admin@example.test PLATFORM_ADMIN "local bootstrap"
-npm run dev
+OWNER_ADMIN_PASSWORD='choose-a-password' npm run dev
 ```
-Open http://localhost:3000. Optional: load ZIP centroids for Contacts radius search with `npm run zips:import -- <Census ZCTA gazetteer .txt>`. Sign-in links for local accounts appear at http://localhost:3000/dev/outbox. All seeded records are labelled **[SYNTHETIC]**.
+Open http://localhost:3000. Optional: load ZIP centroids for Contacts radius search with `npm run zips:import -- <Census ZCTA gazetteer .txt>`. Sign in at http://localhost:3000/signin with email and password. The built-in owner (`src/server/owner-admin.ts`) is a full admin and signs in with `OWNER_ADMIN_PASSWORD` (put it in `.env.local`); set anyone else's password with `npm run password:set -- <email> "<password>"`. Emails the app would send (approvals, volunteer confirmations) appear at http://localhost:3000/dev/outbox. All seeded records are labelled **[SYNTHETIC]**.
 
 ## Documentation
 

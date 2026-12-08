@@ -4,7 +4,9 @@ import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import type { FormState } from "@/app/auth/actions";
 
-type Action = (prev: FormState, form: FormData) => Promise<FormState>;
+/** State from an action that hands back what was typed (never passwords) after an error. */
+export type KeptState = FormState & { values?: Record<string, string> };
+type KeptAction = (prev: KeptState, form: FormData) => Promise<KeptState>;
 
 export function FieldError({ state, name }: { state: FormState; name: string }) {
   const errs = state.fieldErrors?.[name];
@@ -44,25 +46,26 @@ export function Field(props: { label: string; name: string; state: FormState; hi
   );
 }
 
-export function SignInForm({ action, emailLabel = "Work email" }: { action: Action; emailLabel?: string }) {
+export function SignInForm({ action, emailLabel = "Email" }: { action: KeptAction; emailLabel?: string }) {
   const [state, formAction] = useActionState(action, {});
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} className="grid gap-4" key={JSON.stringify(state.values ?? {})}>
       <FormMessage state={state} />
-      <Field label={emailLabel} name="email" type="email" state={state} required autoComplete="email" />
-      <SubmitButton>Email me a sign-in link</SubmitButton>
+      <Field label={emailLabel} name="email" type="email" state={state} required autoComplete="email" defaultValue={state.values?.email} />
+      <Field label="Password" name="password" type="password" state={state} required autoComplete="current-password" />
+      <SubmitButton>Sign in</SubmitButton>
     </form>
   );
 }
 
-/** Tokens are consumed by POST (button press), never by GET, so link scanners cannot burn them. */
-export function TokenForm({ action, token, label }: { action: Action; token: string; label: string }) {
-  const [state, formAction] = useActionState(action, {});
+/** A new password and its confirmation, for registration and sign-up forms. */
+export function NewPasswordFields({ state }: { state: FormState }) {
   return (
-    <form action={formAction} className="grid gap-4">
-      <FormMessage state={state} />
-      <input type="hidden" name="token" value={token} />
-      <SubmitButton>{label}</SubmitButton>
-    </form>
+    <>
+      <Field label="Password" name="password" type="password" state={state} required minLength={10} maxLength={200}
+        autoComplete="new-password" hint="At least 10 characters." />
+      <Field label="Confirm password" name="passwordConfirm" type="password" state={state} required minLength={10} maxLength={200}
+        autoComplete="new-password" />
+    </>
   );
 }

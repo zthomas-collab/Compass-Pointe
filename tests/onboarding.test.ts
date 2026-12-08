@@ -2,13 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Driver } from "@/server/db";
 import { runIn } from "@/server/db/context";
 import {
-  confirmEmail,
-  consumeSignIn,
   registerOrganization,
-  requestSignIn,
   resolveSession,
   revokeAllSessions,
   revokeSession,
+  setPassword,
+  signInWithPassword,
 } from "@/server/modules/identity";
 import { decideOrganization, grantPlatformRole, listMyOrganizations, listOrganizationsForReview } from "@/server/modules/organizations";
 import { createSite } from "@/server/modules/sites";
@@ -16,21 +15,10 @@ import { queryMap } from "@/server/modules/map";
 import { freshDb } from "./helpers/db";
 import { ASHEVILLE_BBOX, site } from "./helpers/fixtures";
 
-/** End-to-end at the service layer: registration → email confirmation → verification → publication. */
+/** End-to-end at the service layer: registration (with password, signed in at once) → verification → publication. */
 let db: Driver;
 let adminId: string;
-
-const latestLink = async (email: string, path: string) => {
-  const rows = await runIn(db, { kind: "system" }, (tx) =>
-    tx.query<{ body_text: string }>(
-      `SELECT body_text FROM notification_jobs WHERE recipient_email = $1 ORDER BY created_at DESC LIMIT 1`,
-      [email],
-    ),
-  );
-  const m = rows[0]?.body_text.match(new RegExp(`${path}\\?token=([A-Za-z0-9_-]+)`));
-  if (!m) throw new Error("no link");
-  return m[1];
-};
+const PASSWORD = "correct horse battery";
 
 const registration = {
   displayName: "[TEST] Mountain Relief",
@@ -44,6 +32,8 @@ const registration = {
   additionalServiceTypes: ["WATER"],
   directoryConsent: "on",
   publicPhone: "(555) 010-0199",
+  password: PASSWORD,
+  passwordConfirm: PASSWORD,
 };
 
 beforeAll(async () => {
@@ -62,26 +52,34 @@ describe("organization onboarding (SOP-001)", () => {
     await expect(registerOrganization(db, { ...registration, website: "javascript:alert(1)" })).rejects.toMatchObject({ code: "VALIDATION" });
   });
 
-  it("registers a pending org and queues a confirmation email (no session yet)", async () => {
-    ({ orgId } = await registerOrganization(db, registration));
-    const orgs = await runIn(db, { kind: "system" }, (tx) => tx.query<{ status: string }>("SELECT status::text FROM organizations WHERE id = $1", [orgId]));
-    expect(orgs[0].status).toBe("PENDING_EMAIL");
-    // Unconfirmed registrants cannot request sign-in links (not verified) — and the response is identical.
-    await expect(requestSignIn(db, registration.email)).resolves.toBeUndefined();
+  it("requires a password of at least 10 characters, typed the same twice", async () => {
+    await expect(registerOrganization(db, { ...registration, password: "short", passwordConfirm: "short" })).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(registerOrganization(db, { ...registration, passwordConfirm: "something else entirely" })).rejects.toMatchObject({
+      code: "VALIDATION", fieldErrors: { passwordConfirm: expect.any(Array) },
+    });
   });
 
-  it("email confirmation is single-use, moves org to PENDING_VERIFICATION and opens SOP-001", async () => {
-    const token = await latestLink(registration.email, "/auth/confirm");
-    const r = await confirmEmail(db, token);
+  it("registers the org ready for review, signs the registrant in and opens SOP-001, with no email step", async () => {
+    const r = await registerOrganization(db, registration);
+    orgId = r.orgId;
     session = r.sessionToken;
     repId = r.userId;
-    await expect(confirmEmail(db, token)).rejects.toMatchObject({ code: "VALIDATION" });
+    expect((await resolveSession(db, session))?.email).toBe(registration.email);
     const mine = await listMyOrganizations(db, repId);
     expect(mine).toMatchObject([{ id: orgId, status: "PENDING_VERIFICATION", role: "ORG_ADMIN", membershipStatus: "ACTIVE" }]);
     const sop = await runIn(db, { kind: "system" }, (tx) =>
       tx.query<{ status: string }>("SELECT status FROM sop_executions WHERE subject_id = $1 AND sop_code = 'SOP-001'", [orgId]),
     );
     expect(sop).toEqual([{ status: "OPEN" }]);
+    const emails = await runIn(db, { kind: "system" }, (tx) =>
+      tx.query(`SELECT 1 FROM notification_jobs WHERE recipient_email = $1`, [registration.email]),
+    );
+    expect(emails).toHaveLength(0);
+    const stored = await runIn(db, { kind: "system" }, (tx) =>
+      tx.query<{ password_hash: string }>(`SELECT password_hash FROM users WHERE id = $1`, [repId]),
+    );
+    expect(stored[0].password_hash).toMatch(/^scrypt\$/);
+    expect(stored[0].password_hash).not.toContain(PASSWORD);
   });
 
   it("a pending org cannot publish and its rep is not an admin", async () => {
@@ -121,24 +119,43 @@ describe("organization onboarding (SOP-001)", () => {
     expect((await queryMap(db, null, ASHEVILLE_BBOX)).sites).toHaveLength(1);
   });
 
-  it("sessions resolve, and revocation is immediate", async () => {
+  it("sessions resolve, sign-in with the password works, and revocation is immediate", async () => {
     expect((await resolveSession(db, session))?.id).toBe(repId);
     await revokeSession(db, session);
     expect(await resolveSession(db, session)).toBeNull();
-    await requestSignIn(db, registration.email);
-    const t = await latestLink(registration.email, "/auth/callback");
-    const s2 = (await consumeSignIn(db, t)).sessionToken;
-    await expect(consumeSignIn(db, t)).rejects.toMatchObject({ code: "VALIDATION" });
+    const s2 = (await signInWithPassword(db, { email: " REP@example.test ", password: PASSWORD })).sessionToken;
     expect((await resolveSession(db, s2))?.email).toBe(registration.email);
     await revokeAllSessions(db, repId, adminId);
     expect(await resolveSession(db, s2)).toBeNull();
   });
 
-  it("expired sign-in links are rejected", async () => {
-    await requestSignIn(db, registration.email);
-    const t = await latestLink(registration.email, "/auth/callback");
-    await runIn(db, { kind: "system" }, (tx) => tx.query("UPDATE auth_tokens SET expires_at = now() - interval '1 minute' WHERE consumed_at IS NULL"));
-    await expect(consumeSignIn(db, t)).rejects.toMatchObject({ code: "VALIDATION" });
+  it("a wrong password, an unknown email and an account without a password all get the same answer", async () => {
+    const msg = async (p: Promise<unknown>) => p.then(() => "signed in", (e: { code: string; message: string }) => `${e.code}: ${e.message}`);
+    const wrong = await msg(signInWithPassword(db, { email: registration.email, password: "not the password" }));
+    const unknown = await msg(signInWithPassword(db, { email: "nobody@example.test", password: PASSWORD }));
+    const noPassword = await msg(signInWithPassword(db, { email: "admin@example.test", password: PASSWORD }));
+    expect(wrong).toMatch(/^VALIDATION: /);
+    expect(unknown).toBe(wrong);
+    expect(noPassword).toBe(wrong);
+  });
+
+  it("locks the account after 5 wrong passwords, even for the right one; setting a password clears it", async () => {
+    await runIn(db, { kind: "system" }, (tx) => tx.query(`UPDATE users SET password_failed_attempts = 0 WHERE id = $1`, [repId]));
+    for (let i = 0; i < 5; i++) {
+      await expect(signInWithPassword(db, { email: registration.email, password: `wrong-${i}` })).rejects.toMatchObject({ code: "VALIDATION" });
+    }
+    await expect(signInWithPassword(db, { email: registration.email, password: PASSWORD })).rejects.toMatchObject({
+      message: expect.stringContaining("locked"),
+    });
+    await setPassword(db, registration.email, "a brand new password", "test reset");
+    await expect(signInWithPassword(db, { email: registration.email, password: PASSWORD })).rejects.toMatchObject({ code: "VALIDATION" });
+    expect((await signInWithPassword(db, { email: registration.email, password: "a brand new password" })).userId).toBe(repId);
+  });
+
+  it("a disabled account cannot sign in", async () => {
+    await runIn(db, { kind: "system" }, (tx) => tx.query(`UPDATE users SET status = 'DISABLED' WHERE id = $1`, [repId]));
+    await expect(signInWithPassword(db, { email: registration.email, password: "a brand new password" })).rejects.toMatchObject({ code: "VALIDATION" });
+    await runIn(db, { kind: "system" }, (tx) => tx.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [repId]));
   });
 
   it("garbage or oversized session tokens resolve to no user", async () => {
@@ -148,46 +165,38 @@ describe("organization onboarding (SOP-001)", () => {
   });
 });
 
-describe("no applicant dead-ends (audit B3)", () => {
-  const app = { ...registration, displayName: "[TEST] Lost Link Relief", legalName: "[TEST] Lost Link Relief Inc.", email: "lostlink@example.test" };
-  const countOrgs = async () =>
-    (await runIn(db, { kind: "system" }, (tx) =>
-      tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM organizations WHERE lower(display_name) = lower($1)`, [app.displayName]),
-    ))[0].n;
-
-  it("an applicant whose confirmation link expired gets a new one by requesting sign-in", async () => {
-    await registerOrganization(db, app);
-    const first = await latestLink(app.email, "/auth/confirm");
-    await runIn(db, { kind: "system" }, (tx) =>
-      tx.query(`UPDATE auth_tokens SET expires_at = now() - interval '1 minute' WHERE purpose = 'EMAIL_CONFIRM' AND consumed_at IS NULL`),
-    );
-    await expect(confirmEmail(db, first)).rejects.toMatchObject({ code: "VALIDATION" });
-    await requestSignIn(db, app.email);
-    const fresh = await latestLink(app.email, "/auth/confirm");
-    expect(fresh).not.toBe(first);
-    const r = await confirmEmail(db, fresh);
-    expect((await listMyOrganizations(db, r.userId))[0]).toMatchObject({ displayName: app.displayName, status: "PENDING_VERIFICATION" });
-  });
+describe("registering again with the same email (no account takeover)", () => {
+  const app = { ...registration, displayName: "[TEST] Second Relief", legalName: "[TEST] Second Relief Inc.", email: "second@example.test" };
 
   it("re-submitting the same application does not create a duplicate organization", async () => {
-    const again = { ...app, email: "dup@example.test", displayName: "[TEST] Dup Check Org" };
-    const a = await registerOrganization(db, again);
-    const b = await registerOrganization(db, { ...again, displayName: "[test] dup check org" });
+    const a = await registerOrganization(db, app);
+    const b = await registerOrganization(db, { ...app, displayName: "[test] second relief" });
     expect(b.orgId).toBe(a.orgId);
     const n = (await runIn(db, { kind: "system" }, (tx) =>
-      tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM organizations WHERE lower(display_name) = '[test] dup check org'`),
+      tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM organizations WHERE lower(display_name) = '[test] second relief'`),
     ))[0].n;
     expect(n).toBe(1);
-    // Older confirmation links are invalidated; only the newest works.
-    const tokens = await runIn(db, { kind: "system" }, (tx) =>
-      tx.query<{ open: number }>(`SELECT count(*)::int AS open FROM auth_tokens WHERE org_id = $1 AND purpose = 'EMAIL_CONFIRM' AND consumed_at IS NULL`, [a.orgId]),
-    );
-    expect(tokens[0].open).toBe(1);
-    expect(await countOrgs()).toBe(1);
   });
 
-  it("the same person can still register a different organization", async () => {
-    const other = await registerOrganization(db, { ...app, displayName: "[TEST] Second Org", legalName: "[TEST] Second Org Inc." });
+  it("the same person, with their password, can register a different organization", async () => {
+    const other = await registerOrganization(db, { ...app, displayName: "[TEST] Third Org", legalName: "[TEST] Third Org Inc." });
     expect(other.orgId).toBeTruthy();
+  });
+
+  it("someone else using that email with a different password is refused, and the account is unchanged", async () => {
+    await expect(registerOrganization(db, {
+      ...app, displayName: "[TEST] Hijack Org", legalName: "[TEST] Hijack Org Inc.", password: "attacker password 123", passwordConfirm: "attacker password 123",
+    })).rejects.toMatchObject({ code: "VALIDATION", fieldErrors: { email: expect.any(Array) } });
+    expect((await signInWithPassword(db, { email: app.email, password: PASSWORD })).userId).toBeTruthy();
+  });
+
+  it("an existing account with no password (such as an administrator) cannot be claimed by registering", async () => {
+    await expect(registerOrganization(db, {
+      ...app, email: "admin@example.test", displayName: "[TEST] Claim Org", legalName: "[TEST] Claim Org Inc.",
+    })).rejects.toMatchObject({ code: "VALIDATION" });
+    const pw = await runIn(db, { kind: "system" }, (tx) =>
+      tx.query<{ password_hash: string | null }>(`SELECT password_hash FROM users WHERE email = 'admin@example.test'`),
+    );
+    expect(pw[0].password_hash).toBeNull();
   });
 });

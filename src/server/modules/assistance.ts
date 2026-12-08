@@ -64,8 +64,8 @@ export function assistanceReadiness(env: Record<string, string | undefined> = pr
     emailOk = false;
   }
   add("email", "Email delivery configured", emailOk, "EMAIL_TRANSPORT=smtp with SMTP_URL and EMAIL_FROM, and the worker running (npm run notifications:send -- --watch).");
-  add("auth", "Sign-in with MFA configured", !prod || (env.AUTH_PROVIDER === "magic-link-mfa" && Boolean(env.MFA_ENCRYPTION_KEY)),
-    "AUTH_PROVIDER=magic-link-mfa and MFA_ENCRYPTION_KEY.");
+  add("auth", "Sign-in with MFA configured", !prod || Boolean(env.MFA_ENCRYPTION_KEY),
+    "MFA_ENCRYPTION_KEY (staff authenticator codes).");
   add("mfa", "MFA enforced for staff", prod || env.REQUIRE_MFA_FOR_PRIVILEGED !== "false", "Always on in production.");
   add("storage", "Private object storage", !prod || Boolean(env.S3_BUCKET), "S3_BUCKET (a private S3-compatible bucket). Without it, document uploads stay unavailable in production.");
   add("scanner", "Malware scanning", !prod || env.SCANNER === "clamd", "SCANNER=clamd with CLAMD_HOST. Without it, document uploads stay unavailable in production.");
@@ -95,12 +95,12 @@ async function assertPiiMfa(tx: Tx, userId: string): Promise<void> {
   if (!r[0]?.mfa) throw new AppError("FORBIDDEN", "Multi-factor authentication is required to view applications.");
 }
 
-async function requireVerifiedUser(tx: Tx, userId: string): Promise<{ email: string }> {
+async function requireActiveUser(tx: Tx, userId: string): Promise<{ email: string }> {
   const r = await tx.query<{ email: string; verified: boolean }>(
-    `SELECT email, email_verified_at IS NOT NULL AS verified FROM users WHERE id = $1 AND status = 'ACTIVE'`,
+    `SELECT email, true AS verified FROM users WHERE id = $1 AND status = 'ACTIVE'`,
     [userId],
   );
-  if (!r.length || !r[0].verified) throw new AppError("UNAUTHENTICATED", "Confirm your email address first.");
+  if (!r.length) throw new AppError("UNAUTHENTICATED", "Sign in first.");
   return { email: r[0].email };
 }
 
@@ -187,7 +187,7 @@ export async function submitApplication(driver: Driver, userId: string, raw: unk
   }
   try {
     return await runIn(driver, { kind: "system" }, async (tx) => {
-      await requireVerifiedUser(tx, userId);
+      await requireActiveUser(tx, userId);
       const limits = await tx.query<{ open: number; today: number }>(
         `SELECT count(*) FILTER (WHERE status NOT IN ('COMPLETED','CLOSED'))::int AS open,
                 count(*) FILTER (WHERE created_at > now() - interval '24 hours')::int AS today

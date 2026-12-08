@@ -7,7 +7,7 @@ import { ORG_TYPES, ORG_TYPE_LABELS } from "@/lib/domain";
 import { SOCIAL_KINDS, SOCIAL_LABELS, type SocialKind } from "@/lib/links";
 import type { County } from "@/server/modules/counties";
 import { OFFER_TYPES, OFFER_TYPE_LABELS } from "@/lib/offers";
-import { Field, FieldError, FormMessage, SubmitButton } from "./forms";
+import { Field, FieldError, FormMessage, NewPasswordFields, SubmitButton, type KeptState } from "./forms";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 
@@ -304,44 +304,47 @@ export function ServiceTypeChangeForm({ action, orgId, serviceTypes, current }: 
   );
 }
 
-export function RegisterForm({ action, serviceTypes }: { action: Action; serviceTypes: ServiceType[] }) {
+export function RegisterForm({ action, serviceTypes }: { action: (prev: KeptState, form: FormData) => Promise<KeptState>; serviceTypes: ServiceType[] }) {
   const [state, formAction] = useActionState(action, {});
+  const v = state.values ?? {};
   if (state.ok) return <FormMessage state={state} />;
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} className="grid gap-4" key={JSON.stringify(v)}>
       <FormMessage state={state} />
-      <Field label="Organization display name" name="displayName" state={state} required maxLength={120} />
-      <Field label="Legal name" name="legalName" state={state} required maxLength={200} />
+      <Field label="Organization display name" name="displayName" state={state} defaultValue={v.displayName} required maxLength={120} />
+      <Field label="Legal name" name="legalName" state={state} defaultValue={v.legalName} required maxLength={200} />
       <label className="field">
         <span>Organization type</span>
-        <select name="orgType" className="input" required defaultValue="NONPROFIT">
+        <select name="orgType" className="input" required defaultValue={v.orgType ?? "NONPROFIT"}>
           {ORG_TYPES.map((t) => (
             <option key={t} value={t}>{ORG_TYPE_LABELS[t]}</option>
           ))}
         </select>
       </label>
-      <Field label="Your name" name="contactName" state={state} required maxLength={120} autoComplete="name" />
-      <Field label="Your work email" name="email" type="email" state={state} required autoComplete="email"
+      <Field label="Your name" name="contactName" state={state} defaultValue={v.contactName} required maxLength={120} autoComplete="name" />
+      <Field label="Your work email" name="email" type="email" state={state} defaultValue={v.email} required autoComplete="email"
         hint="Used for sign-in and platform communication. Not published." />
-      <Field label="Public website (optional)" name="website" type="url" state={state} placeholder="https://" />
-      <ServiceTypeFields serviceTypes={serviceTypes} state={state} />
-      <Field label="Public phone (optional)" name="publicPhone" type="tel" state={state} maxLength={40} />
-      <Field label="Public email (optional)" name="publicEmail" type="email" state={state} maxLength={254}
+      <NewPasswordFields state={state} />
+      <Field label="Public website (optional)" name="website" type="url" state={state} defaultValue={v.website} placeholder="https://" />
+      <ServiceTypeFields serviceTypes={serviceTypes} state={state} defaultPrimary={v.primaryServiceType}
+        defaultAdditional={v.additionalServiceTypes ? v.additionalServiceTypes.split(",") : []} />
+      <Field label="Public phone (optional)" name="publicPhone" type="tel" state={state} defaultValue={v.publicPhone} maxLength={40} />
+      <Field label="Public email (optional)" name="publicEmail" type="email" state={state} defaultValue={v.publicEmail} maxLength={254}
         hint="Shown in Contacts if you opt in below. Can differ from your sign-in email." />
-      <Field label="Office ZIP code (optional)" name="publicPostalCode" state={state} inputMode="numeric" maxLength={5}
+      <Field label="Office ZIP code (optional)" name="publicPostalCode" state={state} defaultValue={v.publicPostalCode} inputMode="numeric" maxLength={5}
         hint="Lets people find you in Contacts by distance." />
       <label className="field">
         <span>Public description (optional)</span>
-        <textarea name="description" className="input" rows={3} maxLength={2000} />
+        <textarea name="description" className="input" rows={3} maxLength={2000} defaultValue={v.description} />
       </label>
       <label className="field">
         <span>How can we verify your organization?</span>
         <small className="text-muted">EIN / 501(c)(3) letter, state registration number, agency contact, or references.</small>
-        <textarea name="registrationNotes" className="input" rows={4} required minLength={10} maxLength={2000}
+        <textarea name="registrationNotes" className="input" rows={4} required minLength={10} maxLength={2000} defaultValue={v.registrationNotes}
           aria-invalid={Boolean(state.fieldErrors?.registrationNotes)} />
         <FieldError state={state} name="registrationNotes" />
       </label>
-      <ConsentField />
+      <ConsentField defaultChecked={v.directoryConsent === "on"} />
       <SubmitButton>Register organization</SubmitButton>
     </form>
   );
