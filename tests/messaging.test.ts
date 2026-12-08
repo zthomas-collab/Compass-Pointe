@@ -1,10 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import type { Scanner } from "@/server/scanner";
+import { LocalObjectStore } from "@/server/storage";
 import type { Driver, Tx } from "@/server/db";
 import { runIn } from "@/server/db/context";
 import {
-  conversationPresence, deleteMessage, eligibleRecipients, listConversations, listMessages, markRead, searchDirectRecipients,
-  sendMessage, startDirectConversation, touchPresence, unreadSummary,
+  conversationPresence, deleteMessage, eligibleRecipients, findMessageAttachment, listConversations, listMessages, loadMessageForPush,
+  markRead, MAX_ATTACHMENTS_PER_MESSAGE, purgeStaleAttachments, removePendingAttachment, searchDirectRecipients, sendMessage,
+  startDirectConversation, touchPresence, unreadSummary, uploadMessageAttachment,
 } from "@/server/modules/messaging";
 import { freshDb } from "./helpers/db";
 import { grantRole, makeOrg, makeUser } from "./helpers/fixtures";
@@ -190,5 +197,74 @@ describe("sending and reading", () => {
     const m = await sendMessage(db, both, conv, { body: "hi", asOrgId: vA });
     expect(m.sender.orgId).toBe(vA);
     expect(await code(sendMessage(db, both, conv, { body: "hi", asOrgId: vC }))).toBe("FORBIDDEN");
+  });
+});
+
+describe("attachments", () => {
+  const scanner: Scanner = { name: "fake", effective: true, scan: async (b) => (b.includes(Buffer.from("EICAR")) ? { status: "INFECTED", detail: "Eicar-Test" } : { status: "CLEAN" }) };
+  const pdf = (extra = "") => Buffer.from(`%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n${extra}\n%%EOF`);
+  const png = () => sharp({ create: { width: 40, height: 30, channels: 3, background: "#336699" } }).png().toBuffer();
+  let store: LocalObjectStore;
+  let conv: string;
+  beforeAll(async () => {
+    store = new LocalObjectStore(mkdtempSync(path.join(tmpdir(), "ics-msgfiles-")));
+    conv = (await startDirectConversation(db, bEd, { toOrgId: vC })).conversationId;
+  });
+
+  it("uploads stay private until sent, then reach every reader of the conversation", async () => {
+    const img = await uploadMessageAttachment(db, store, scanner, bEd, conv, { bytes: await png(), name: "../../photo of pallet.png" });
+    expect(img).toMatchObject({ contentType: "image/webp", fileName: "photo of pallet.webp" });
+    const doc = await uploadMessageAttachment(db, store, scanner, bEd, conv, { bytes: pdf(), name: "quote.pdf" });
+    expect(await findMessageAttachment(db, bEd, img.id)).toBeNull(); // pending: nobody, not even the uploader, can fetch it
+    expect(await findMessageAttachment(db, cEd, img.id)).toBeNull();
+
+    // Someone else can't send another person's upload, and it can't move to another conversation.
+    expect(await code(sendMessage(db, bEd2, conv, { attachmentIds: [img.id] }))).toBe("VALIDATION");
+    const other = (await startDirectConversation(db, bEd, { toOrgId: vA })).conversationId;
+    expect(await code(sendMessage(db, bEd, other, { attachmentIds: [img.id] }))).toBe("VALIDATION");
+
+    const m = await sendMessage(db, bEd, conv, { body: "", attachmentIds: [img.id, doc.id] }); // attachment-only message
+    expect(m.body).toBe("");
+    expect(m.attachments.map((a) => a.id).sort()).toEqual([img.id, doc.id].sort());
+    expect((await loadMessageForPush(db, m.id))!.attachments).toHaveLength(2);
+    expect(await findMessageAttachment(db, cEd, img.id)).toMatchObject({ contentType: "image/webp" });
+    expect(await findMessageAttachment(db, aEd, img.id)).toBeNull(); // not in this conversation
+    expect(await findMessageAttachment(db, outsider, doc.id)).toBeNull();
+    // Already attached: can't be attached again or removed as "pending".
+    expect(await code(sendMessage(db, bEd, conv, { body: "again", attachmentIds: [img.id] }))).toBe("VALIDATION");
+    expect(await code(removePendingAttachment(db, store, bEd, img.id))).toBe("NOT_FOUND");
+    // The database refuses to move or rewrite an attached file even for trusted code.
+    expect(await code(sys((tx) => tx.query(`UPDATE message_attachments SET file_name = 'x.pdf' WHERE id = $1`, [doc.id])))).toBe("42501");
+  });
+
+  it("refuses unsafe or unsupported files, infected files and empty messages", async () => {
+    expect(await code(uploadMessageAttachment(db, store, scanner, bEd, conv, { bytes: Buffer.from("hello"), name: "a.txt" }))).toBe("VALIDATION");
+    expect(await code(uploadMessageAttachment(db, store, scanner, bEd, conv, { bytes: pdf("/JavaScript (app.alert(1))"), name: "x.pdf" }))).toBe("VALIDATION");
+    expect(await code(uploadMessageAttachment(db, store, scanner, bEd, conv, { bytes: pdf("EICAR"), name: "v.pdf" }))).toBe("VALIDATION");
+    expect(await code(uploadMessageAttachment(db, store, scanner, aView, conv, { bytes: pdf(), name: "a.pdf" }))).toBe("NOT_FOUND");
+    expect(await code(uploadMessageAttachment(db, store, scanner, outsider, conv, { bytes: pdf(), name: "a.pdf" }))).toBe("NOT_FOUND");
+    expect(await code(sendMessage(db, bEd, conv, { body: "  " }))).toBe("VALIDATION");
+    const ids = [];
+    for (let i = 0; i <= MAX_ATTACHMENTS_PER_MESSAGE; i++) ids.push((await uploadMessageAttachment(db, store, scanner, cEd, conv, { bytes: pdf(String(i)), name: `${i}.pdf` })).id);
+    expect(await code(sendMessage(db, cEd, conv, { body: "too many", attachmentIds: ids }))).toBe("VALIDATION");
+    for (const id of ids) await removePendingAttachment(db, store, cEd, id);
+  });
+
+  it("deleting a message removes its files; stale uploads are purged", async () => {
+    const f = await uploadMessageAttachment(db, store, scanner, cEd, conv, { bytes: pdf("del"), name: "del.pdf" });
+    const key = (await sys((tx) => tx.query<{ storage_key: string }>(`SELECT storage_key FROM message_attachments WHERE id = $1`, [f.id])))[0].storage_key;
+    const m = await sendMessage(db, cEd, conv, { body: "with file", attachmentIds: [f.id] });
+    await deleteMessage(db, cEd, m.id, store);
+    expect(await store.get(key)).toBeNull();
+    expect(await findMessageAttachment(db, bEd, f.id)).toBeNull();
+
+    const stale = await uploadMessageAttachment(db, store, scanner, cEd, conv, { bytes: pdf("old"), name: "old.pdf" });
+    const staleKey = (await sys((tx) => tx.query<{ storage_key: string }>(`SELECT storage_key FROM message_attachments WHERE id = $1`, [stale.id])))[0].storage_key;
+    await sys((tx) => tx.query(`ALTER TABLE message_attachments DISABLE TRIGGER message_attachments_guard`));
+    await sys((tx) => tx.query(`UPDATE message_attachments SET created_at = now() - interval '25 hours' WHERE id = $1`, [stale.id]));
+    await sys((tx) => tx.query(`ALTER TABLE message_attachments ENABLE TRIGGER message_attachments_guard`));
+    expect(await code(sendMessage(db, cEd, conv, { body: "late", attachmentIds: [stale.id] }))).toBe("VALIDATION");
+    expect(await purgeStaleAttachments(db, store)).toBeGreaterThanOrEqual(1);
+    expect(await store.get(staleKey)).toBeNull();
   });
 });

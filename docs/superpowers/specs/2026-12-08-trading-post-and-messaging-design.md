@@ -151,10 +151,20 @@ type MessagingState = {
 - Trading Post: `src/app/trading-post/*` (browse, detail, edit), `src/app/dashboard/orgs/[orgId]/trading-post/*` (organization view, new listing), actions in `src/app/trading-post/actions.ts`, forms in `src/components/trade-forms.tsx`, labels and badges in `src/components/trade-status.tsx`. Accepting a request redirects to its message thread.
 - Listing photos: up to 6, alt text required, re-encoded to WebP (metadata removed), served by `GET /api/trading-post/photos/[photoId]` only to people whose row-level security lets them see the listing, never cached publicly.
 
+## Message attachments (migration 0023)
+
+- **Upload, then send.** `POST /api/messages/conversations/:id/attachments` (multipart `file`) stores the file as *pending*: visible to nobody, not even through the file route. `POST .../messages { body, attachmentIds }` attaches the sender's own pending files from the same conversation in the same transaction as the message, so the real-time push already carries them. A message may be files only (empty body).
+- **Same intake as assistance documents** (`src/server/documents.ts`): type identified from the bytes; images re-encoded to WebP without metadata (5 MB limit); PDFs with JavaScript, launch actions, embedded files or forms refused (10 MB limit); malware scan required in production (fails closed), skipped in development.
+- **Limits**: 5 files per message, 10 pending per person, pending files expire after 24 hours.
+- **The database enforces** that an attachment is inserted pending, attached once, only to a TEXT message by its uploader in the same conversation, and never changed afterwards (`message_attachments_guard`). Readers see a file only through its message (row-level security).
+- **Serving**: `GET /api/messages/attachments/:id` only to current readers of the conversation; images inline, PDFs always downloaded; `nosniff`, sandbox CSP, never cached. Deleting a message deletes its files' rows and bytes.
+- **UI**: paperclip button in the /messages and dock composers, chips showing upload progress and refusals, image thumbnails that open full size, PDF links with size; the list preview reads "Attachment" for a files-only message.
+
 ## Known limits and next steps
 
 
-- **Message attachments**: the table exists but there is no upload or serve route and no composer control yet. Links in messages are clickable. Listing photos are done.
+
+- **Stale uploads**: unsent attachments are cleared when their uploader next uploads, and `purgeStaleAttachments` clears everyone's, but nothing schedules it yet. Run it from the existing notifications worker or a daily job.
 - **Presence in the inbox list** is known only for conversations opened this session (presence is fetched per thread).
 - **Concurrency tests** run on PGlite, which is single-connection, so "simultaneous" calls are serialized there. Correctness under real concurrency rests on the unique indexes and row locks; add them to the existing real-PostgreSQL concurrency test.
 - **Vendor onboarding**: approval currently requires a primary service type (map legend) and nonprofit-oriented verification. Decide what verifying a vendor means and whether vendors appear on the public map or in Contacts (today they would if consented).

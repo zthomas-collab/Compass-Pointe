@@ -1,7 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Driver, Tx } from "../db";
 import { runIn } from "../db/context";
+import { prepareDocument, scanDocument } from "../documents";
 import { AppError, fromDbError } from "../errors";
+import type { Scanner } from "../scanner";
+import type { ObjectStore } from "../storage";
 import { parseOrThrow } from "./identity";
 import { writeAudit } from "./shared";
 
@@ -22,6 +26,11 @@ export const MESSAGE_PAGE_SIZE = 50;
 export const CONVERSATION_PAGE_SIZE = 30;
 /** A member counts as online while a live connection has sent a heartbeat this recently. */
 export const PRESENCE_WINDOW_SECONDS = 75;
+/** Files on one message, and unsent uploads one person may hold at a time. */
+export const MAX_ATTACHMENTS_PER_MESSAGE = 5;
+export const MAX_PENDING_ATTACHMENTS = 10;
+/** Unsent uploads older than this are deleted. */
+export const PENDING_ATTACHMENT_TTL_HOURS = 24;
 
 const uuid = z.string().uuid();
 const notFound = () => new AppError("NOT_FOUND", "Conversation not found.");
@@ -301,11 +310,17 @@ export async function loadMessageForPush(driver: Driver, messageId: string): Pro
 // Writes
 // ---------------------------------------------------------------------------
 
-const sendSchema = z.object({
-  body: z.string().trim().min(1, "Write a message").max(MESSAGE_MAX_CHARS, `Keep it under ${MESSAGE_MAX_CHARS} characters`),
-  clientMsgId: uuid.optional(),
-  asOrgId: uuid.optional(),
-});
+const sendSchema = z
+  .object({
+    body: z.string().trim().max(MESSAGE_MAX_CHARS, `Keep it under ${MESSAGE_MAX_CHARS} characters`).default(""),
+    clientMsgId: uuid.optional(),
+    asOrgId: uuid.optional(),
+    attachmentIds: z.array(uuid).max(MAX_ATTACHMENTS_PER_MESSAGE, `Attach up to ${MAX_ATTACHMENTS_PER_MESSAGE} files`).default([])
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.body && !v.attachmentIds.length) ctx.addIssue({ code: "custom", path: ["body"], message: "Write a message" });
+  });
 
 /** Appends a message (as the next sequence number) and marks it read for its sender. Retries with the same clientMsgId return the original. */
 export async function sendMessage(driver: Driver, userId: string, conversationId: string, raw: unknown): Promise<MessageDto> {
@@ -322,7 +337,19 @@ export async function sendMessage(driver: Driver, userId: string, conversationId
         }
       }
       const seat = await postingSeat(tx, userId, conversationId, input.asOrgId);
-      return appendMessage(tx, { conversationId, userId, orgId: seat.orgId, kind: "TEXT", body: input.body, clientMsgId: input.clientMsgId ?? null });
+      const id = await appendMessage(tx, { conversationId, userId, orgId: seat.orgId, kind: "TEXT", body: input.body, clientMsgId: input.clientMsgId ?? null });
+      if (input.attachmentIds.length) {
+        // Same transaction as the insert, so the real-time push (sent on commit) already carries the files.
+        const done = await tx.query(
+          `UPDATE message_attachments SET message_id = $1
+            WHERE id = ANY ($2::uuid[]) AND conversation_id = $3 AND uploaded_by = $4 AND message_id IS NULL
+              AND created_at > now() - make_interval(hours => $5)
+          RETURNING id`, [id, input.attachmentIds, conversationId, userId, PENDING_ATTACHMENT_TTL_HOURS]);
+        if (done.length !== input.attachmentIds.length) {
+          throw new AppError("VALIDATION", "An attached file is no longer available. Remove it and attach it again.", { attachmentIds: ["Expired"] });
+        }
+      }
+      return id;
     });
   } catch (err) {
     throw fromDbError(err);
@@ -374,9 +401,10 @@ export async function markRead(driver: Driver, userId: string, conversationId: s
   });
 }
 
-/** The sender clears their own message's text. The slot stays, shown as "Message deleted". */
-export async function deleteMessage(driver: Driver, userId: string, messageId: unknown): Promise<void> {
+/** The sender clears their own message's text and removes its files. The slot stays, shown as "Message deleted". */
+export async function deleteMessage(driver: Driver, userId: string, messageId: unknown, store?: ObjectStore): Promise<void> {
   const id = parseOrThrow(uuid, messageId);
+  let keys: string[] = [];
   try {
     await runIn(driver, { kind: "system" }, async (tx) => {
       const m = await tx.query<{ conversation_id: string; sender_org_id: string }>(
@@ -385,11 +413,16 @@ export async function deleteMessage(driver: Driver, userId: string, messageId: u
       if (!m.length) throw new AppError("NOT_FOUND", "Message not found.");
       await requireSeat(tx, userId, m[0].conversation_id);
       await tx.query(`UPDATE messages SET body = NULL, deleted_at = now() WHERE id = $1`, [id]);
-      await writeAudit(tx, { actorUserId: userId, actorOrgId: m[0].sender_org_id, action: "MESSAGE_DELETED", subjectType: "message", subjectId: id });
+      const files = await tx.query<{ storage_key: string }>(`DELETE FROM message_attachments WHERE message_id = $1 RETURNING storage_key`, [id]);
+      await writeAudit(tx, { actorUserId: userId, actorOrgId: m[0].sender_org_id, action: "MESSAGE_DELETED", subjectType: "message", subjectId: id,
+        details: files.length ? { attachmentsRemoved: files.length } : undefined });
+      keys = files.map((f) => f.storage_key);
     });
   } catch (err) {
     throw fromDbError(err);
   }
+  // Bytes go after the commit; a failure here leaves an unreferenced object, never a dangling row.
+  if (store) for (const k of keys) await store.delete(k).catch(() => undefined);
 }
 
 const directSchema = z.object({
@@ -584,4 +617,92 @@ export async function canUseMessaging(driver: Driver, userId: string): Promise<b
       `SELECT EXISTS (SELECT 1 FROM unnest(ics.viewer_approved_org_ids()) AS v(org_id)
                        WHERE ics.org_is_active(v.org_id) AND ics.org_account_class(v.org_id) IS NOT NULL) AS ok`));
   return r[0].ok;
+}
+
+// ---------------------------------------------------------------------------
+// Attachments (migration 0023): PDF, JPEG, PNG or WebP. Images are re-encoded to WebP (metadata removed), PDFs
+// with active content are refused, and everything is malware-scanned, as for assistance documents.
+// ---------------------------------------------------------------------------
+
+export type AttachmentDto = MessageDto["attachments"][number];
+
+/** Uploads a file into a conversation, held for the uploader until they send a message with it. */
+export async function uploadMessageAttachment(
+  driver: Driver, store: ObjectStore, scanner: Scanner, userId: string, conversationId: string, file: { bytes: Buffer; name: string },
+): Promise<AttachmentDto> {
+  // Authorize and check limits before the expensive work; clear this person's expired uploads first.
+  const stale = await runIn(driver, { kind: "system" }, async (tx) => {
+    await postingSeat(tx, userId, conversationId).catch((e) => {
+      if (e instanceof AppError && e.code === "VALIDATION") return null; // several seats: chosen when sending
+      throw e;
+    });
+    const old = await tx.query<{ storage_key: string }>(
+      `DELETE FROM message_attachments WHERE uploaded_by = $1 AND message_id IS NULL
+          AND created_at <= now() - make_interval(hours => $2) RETURNING storage_key`, [userId, PENDING_ATTACHMENT_TTL_HOURS]);
+    const n = await tx.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM message_attachments WHERE uploaded_by = $1 AND message_id IS NULL`, [userId]);
+    if (n[0].n >= MAX_PENDING_ATTACHMENTS) {
+      throw new AppError("CONFLICT", "You have too many files waiting to be sent. Send or remove some first.");
+    }
+    return old.map((o) => o.storage_key);
+  });
+  for (const k of stale) await store.delete(k).catch(() => undefined);
+
+  const doc = await prepareDocument(file.bytes, file.name);
+  const scan = await scanDocument(scanner, doc.bytes);
+  if (scan.status === "INFECTED") {
+    await runIn(driver, { kind: "system" }, (tx) =>
+      writeAudit(tx, { actorUserId: userId, action: "MESSAGE_ATTACHMENT_REJECTED_INFECTED", subjectType: "conversation", subjectId: conversationId, details: { sha256: doc.sha256 } }));
+    throw new AppError("VALIDATION", "That file was blocked by our security scan and was not saved.", { file: ["Blocked"] });
+  }
+  if (scan.status === "FAILED") throw new AppError("VALIDATION", "We could not safely check that file right now. Please try again later.", { file: ["Could not be scanned"] });
+
+  const key = `message-files/${randomUUID()}.${doc.ext}`;
+  await store.put(key, doc.bytes, doc.contentType);
+  try {
+    return await runIn(driver, { kind: "system" }, async (tx) => {
+      const r = await tx.query<{ id: string }>(
+        `INSERT INTO message_attachments (conversation_id, uploaded_by, storage_key, content_type, byte_size, file_name, sha256, scan_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [conversationId, userId, key, doc.contentType, doc.bytes.length, doc.displayName, doc.sha256, scan.status]);
+      return { id: r[0].id, fileName: doc.displayName, contentType: doc.contentType, byteSize: doc.bytes.length };
+    });
+  } catch (err) {
+    await store.delete(key).catch(() => undefined);
+    throw fromDbError(err);
+  }
+}
+
+/** Removes one of the uploader's own unsent files. */
+export async function removePendingAttachment(driver: Driver, store: ObjectStore, userId: string, attachmentId: unknown): Promise<void> {
+  const id = parseOrThrow(uuid, attachmentId);
+  const r = await runIn(driver, { kind: "system" }, (tx) =>
+    tx.query<{ storage_key: string }>(
+      `DELETE FROM message_attachments WHERE id = $1 AND uploaded_by = $2 AND message_id IS NULL RETURNING storage_key`, [id, userId]));
+  if (!r.length) throw new AppError("NOT_FOUND", "File not found.");
+  await store.delete(r[0].storage_key).catch(() => undefined);
+}
+
+/** An attachment's bytes location, only for someone who can read its conversation now (row-level security decides). */
+export async function findMessageAttachment(
+  driver: Driver, userId: string, attachmentId: string,
+): Promise<{ id: string; storageKey: string; contentType: string; fileName: string } | null> {
+  if (!uuid.safeParse(attachmentId).success) return null;
+  const r = await runIn(driver, { kind: "viewer", userId }, (tx) =>
+    tx.query<{ id: string; storage_key: string; content_type: string; file_name: string }>(
+      `SELECT a.id, a.storage_key, a.content_type, a.file_name FROM message_attachments a
+         JOIN messages m ON m.id = a.message_id
+        WHERE a.id = $1 AND m.deleted_at IS NULL AND a.scan_status IN ('CLEAN','NOT_SCANNED')`, [attachmentId]));
+  return r.length ? { id: r[0].id, storageKey: r[0].storage_key, contentType: r[0].content_type, fileName: r[0].file_name } : null;
+}
+
+/** Deletes everyone's unsent uploads past their time limit. For a periodic job; uploads also clear the uploader's own. */
+export async function purgeStaleAttachments(driver: Driver, store: ObjectStore, limit = 500): Promise<number> {
+  const r = await runIn(driver, { kind: "system" }, (tx) =>
+    tx.query<{ storage_key: string }>(
+      `DELETE FROM message_attachments WHERE id IN (
+         SELECT id FROM message_attachments WHERE message_id IS NULL AND created_at <= now() - make_interval(hours => $1) LIMIT $2)
+       RETURNING storage_key`, [PENDING_ATTACHMENT_TTL_HOURS, limit]));
+  for (const x of r) await store.delete(x.storage_key).catch(() => undefined);
+  return r.length;
 }

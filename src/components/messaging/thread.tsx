@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ConversationSummary, OrgRef } from "@/server/modules/messaging";
+import type { AttachmentDto, ConversationSummary, OrgRef } from "@/server/modules/messaging";
 import { useMessaging, useMessagingStore } from "./provider";
 import type { PendingMessage, ThreadState } from "./store";
 
 const MESSAGE_MAX_CHARS = 4000;
+const MAX_FILES = 5;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+type UploadChip = { key: string; name: string; done?: AttachmentDto; error?: string };
 const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
 
 /** Message text with web links made clickable (http and https only). */
@@ -22,6 +25,43 @@ export function Linkified({ text }: { text: string }) {
         ),
       )}
     </>
+  );
+}
+
+export function sizeLabel(bytes: number) {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Files on a message: images as thumbnails that open full size, PDFs as download links. */
+function Attachments({ files, pending, mine }: { files: AttachmentDto[]; pending: boolean; mine: boolean }) {
+  if (!files.length) return null;
+  return (
+    <ul className="mt-1 grid gap-2">
+      {files.map((f) => {
+        const href = `/api/messages/attachments/${f.id}`;
+        if (f.contentType === "image/webp" && !pending) {
+          return (
+            <li key={f.id}>
+              <a href={href} target="_blank" rel="noopener noreferrer" className="block">
+                {/* eslint-disable-next-line @next/next/no-img-element -- private, access-checked file route */}
+                <img src={href} alt={`Image: ${f.fileName}`} className="max-h-60 max-w-full rounded-md border border-line bg-white object-contain" loading="lazy" />
+              </a>
+            </li>
+          );
+        }
+        return (
+          <li key={f.id}>
+            {pending ? (
+              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true">📎</span>{f.fileName} · {sizeLabel(f.byteSize)}</span>
+            ) : (
+              <a href={href} download className={`inline-flex items-center gap-1.5 underline ${mine ? "text-white" : ""}`}>
+                <span aria-hidden="true">📄</span>{f.fileName}<span className="no-underline opacity-80"> · PDF, {sizeLabel(f.byteSize)}</span>
+              </a>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -61,6 +101,19 @@ export function Thread({ conversationId, compact = false, visible = true }: { co
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
+
+  // Content that grows after layout (images loading) keeps the reader at the bottom if they were there.
+  const loaded = Boolean(t?.loaded);
+  useEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (atBottom.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loaded]);
 
   useEffect(() => { void store?.loadThread(conversationId); }, [store, conversationId]);
 
@@ -125,7 +178,7 @@ export function Thread({ conversationId, compact = false, visible = true }: { co
           </div>
         )}
         {t.messages.length === 0 && <p className="text-sm text-muted">No messages yet. Say hello.</p>}
-        <ol className="grid gap-2">
+        <ol ref={list} className="grid gap-2">
           {t.messages.map((m, i) => (
             <MessageItem
               key={m.id}
@@ -177,10 +230,13 @@ function MessageItem({ m, mine, showSender, receipt, onDelete, onRetry, onDiscar
         {m.deleted ? (
           <em className={mine ? "text-white/80" : "text-muted"}>Message deleted</em>
         ) : (
-          <p className="whitespace-pre-wrap break-words"><Linkified text={m.body ?? ""} /></p>
+          <>
+            {m.body && <p className="whitespace-pre-wrap break-words"><Linkified text={m.body} /></p>}
+            <Attachments files={m.attachments} pending={Boolean(m.pending || m.failed)} mine={mine} />
+          </>
         )}
       </div>
-      <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+      <span className={`mt-0.5 flex max-w-full flex-wrap items-center gap-x-2 text-xs text-muted ${mine ? "justify-end text-right" : ""}`}>
         {m.pending ? "Sending…" : m.failed ? null : <time dateTime={m.createdAt}>{timeLabel(m.createdAt)}</time>}
         {receipt && <span>{receipt}</span>}
         {mine && !m.pending && !m.failed && !m.deleted && (
@@ -209,11 +265,39 @@ function Composer({ conversationId, postAs, compact }: { conversationId: string;
   const store = useMessagingStore()!;
   const [text, setText] = useState("");
   const [asOrg, setAsOrg] = useState(postAs[0]?.id ?? "");
+  const [files, setFiles] = useState<UploadChip[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const id = `composer-${conversationId}${compact ? "-dock" : ""}`;
+  const ready = files.filter((f) => f.done).map((f) => f.done!);
+  const uploading = files.some((f) => !f.done && !f.error);
+  const canSend = !uploading && (text.trim().length > 0 || ready.length > 0);
   const send = () => {
-    if (!text.trim()) return;
-    void store.send(conversationId, text, postAs.length > 1 ? asOrg : undefined);
+    if (!canSend) return;
+    void store.send(conversationId, text, postAs.length > 1 ? asOrg : undefined, ready);
     setText("");
+    setFiles([]);
+  };
+  const addFiles = (list: FileList | null) => {
+    if (!list) return;
+    const room = MAX_FILES - files.length;
+    const picked = [...list].slice(0, Math.max(0, room));
+    for (const file of picked) {
+      const key = `${file.name}-${file.size}-${Math.random()}`;
+      if (file.size > MAX_FILE_BYTES) {
+        setFiles((cur) => [...cur, { key, name: file.name, error: "Larger than 10 MB" }]);
+        continue;
+      }
+      setFiles((cur) => [...cur, { key, name: file.name }]);
+      store.uploadAttachment(conversationId, file).then(
+        (done) => setFiles((cur) => cur.map((f) => (f.key === key ? { ...f, done } : f))),
+        (err: Error) => setFiles((cur) => cur.map((f) => (f.key === key ? { ...f, error: err.message } : f))),
+      );
+    }
+    if (fileInput.current) fileInput.current.value = "";
+  };
+  const removeFile = (chip: UploadChip) => {
+    setFiles((cur) => cur.filter((f) => f.key !== chip.key));
+    if (chip.done) void store.removeAttachment(chip.done.id);
   };
   return (
     <form
@@ -228,8 +312,43 @@ function Composer({ conversationId, postAs, compact }: { conversationId: string;
           </select>
         </label>
       )}
+      {files.length > 0 && (
+        <ul className="flex flex-wrap gap-2" aria-label="Files to send">
+          {files.map((f) => (
+            <li key={f.key} className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${f.error ? "border-bad bg-bad-bg text-bad" : "border-line bg-neutral-bg"}`}>
+              <span aria-hidden="true">📎</span>
+              <span className="max-w-40 truncate">{f.name}</span>
+              <span className={f.error ? "" : "text-muted"} role={f.error ? "alert" : undefined}>
+                {f.error ? `Not attached: ${f.error}` : f.done ? sizeLabel(f.done.byteSize) : "Uploading…"}
+              </span>
+              <button type="button" className="rounded px-1 hover:bg-white" onClick={() => removeFile(f)} aria-label={`Remove ${f.name}`}>
+                <span aria-hidden="true">✕</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <label htmlFor={id} className="sr-only">Message</label>
       <div className="flex items-end gap-2">
+        <input
+          ref={fileInput}
+          id={`${id}-file`}
+          type="file"
+          className="sr-only"
+          accept="application/pdf,image/jpeg,image/png,image/webp"
+          multiple
+          onChange={(e) => addFiles(e.target.files)}
+        />
+        <button
+          type="button"
+          className="btn btn-secondary px-3"
+          onClick={() => fileInput.current?.click()}
+          disabled={files.length >= MAX_FILES}
+          aria-label="Attach files"
+          title="Attach a PDF or image"
+        >
+          <span aria-hidden="true">📎</span>
+        </button>
         <textarea
           id={id}
           className={`input flex-1 resize-none ${compact ? "min-h-10" : "min-h-16"}`}
@@ -242,9 +361,9 @@ function Composer({ conversationId, postAs, compact }: { conversationId: string;
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
           }}
         />
-        <button type="submit" className="btn btn-primary" disabled={!text.trim()}>Send</button>
+        <button type="submit" className="btn btn-primary" disabled={!canSend}>{uploading ? "Uploading…" : "Send"}</button>
       </div>
-      {!compact && <small className="text-xs text-muted">Enter sends; Shift+Enter starts a new line. Links you paste become clickable.</small>}
+      {!compact && <small className="text-xs text-muted">Enter sends; Shift+Enter starts a new line. Attach up to {MAX_FILES} files: PDFs up to 10 MB, images up to 5 MB. Links you paste become clickable.</small>}
     </form>
   );
 }
@@ -280,7 +399,7 @@ export function ConversationList({ selectedId, onSelect, hrefFor }: {
             <span className="flex min-w-0 items-center gap-2 text-xs text-muted">
               {c.kind === "TRADE" && <span className="badge tone-muted">Trade</span>}
               <span className="min-w-0 flex-1 truncate">
-                {c.lastMessage ? (c.lastMessage.deleted ? "Message deleted" : c.lastMessage.body ?? "") : "No messages yet"}
+                {c.lastMessage ? (c.lastMessage.deleted ? "Message deleted" : c.lastMessage.body || "📎 Attachment") : "No messages yet"}
               </span>
               <time className="shrink-0" dateTime={c.lastActivityAt}>{timeLabel(c.lastActivityAt)}</time>
             </span>

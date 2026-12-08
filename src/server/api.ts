@@ -78,3 +78,20 @@ export async function readJson(req: NextRequest): Promise<Record<string, unknown
 export function query(req: NextRequest): Record<string, string> {
   return Object.fromEntries(req.nextUrl.searchParams.entries());
 }
+
+/** Upload bodies are capped before parsing (a 10 MB file plus multipart overhead). */
+export const MAX_UPLOAD_BODY_BYTES = 10 * 1024 * 1024 + 64 * 1024;
+
+/** Reads one uploaded file from a multipart form. Anything else is a validation error. */
+export async function readUpload(req: NextRequest, field = "file"): Promise<{ bytes: Buffer; name: string }> {
+  if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
+    throw new AppError("VALIDATION", "Send the file as a form upload.");
+  }
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (!declared || declared > MAX_UPLOAD_BODY_BYTES) throw new AppError("VALIDATION", "Files must be 10 MB or smaller.", { [field]: ["Too large"] });
+  const form = await req.formData().catch(() => { throw new AppError("VALIDATION", "Malformed upload."); });
+  const file = form.get(field);
+  if (!(file instanceof File) || file.size === 0) throw new AppError("VALIDATION", "Choose a file to upload.", { [field]: ["Required"] });
+  if (file.size > MAX_UPLOAD_BODY_BYTES) throw new AppError("VALIDATION", "Files must be 10 MB or smaller.", { [field]: ["Too large"] });
+  return { bytes: Buffer.from(await file.arrayBuffer()), name: file.name };
+}

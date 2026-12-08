@@ -1,6 +1,6 @@
 "use client";
 
-import type { ConversationSummary, MessageDto, OrgRef, ThreadPage } from "@/server/modules/messaging";
+import type { AttachmentDto, ConversationSummary, MessageDto, OrgRef, ThreadPage } from "@/server/modules/messaging";
 
 /**
  * One store per browser tab, shared by the chat dock, the /messages page and the header badge. It holds one
@@ -52,11 +52,11 @@ const emptyThread = (): ThreadState => ({
   readByOrg: {}, myReadSeq: 0, canPost: false, postAs: [],
 });
 
-async function api<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+async function api<T>(url: string, init?: RequestInit & { json?: unknown; form?: FormData }): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: init?.json !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: init?.json !== undefined ? JSON.stringify(init.json) : undefined,
+    body: init?.form ?? (init?.json !== undefined ? JSON.stringify(init.json) : undefined),
     credentials: "same-origin",
     cache: "no-store",
   });
@@ -248,15 +248,15 @@ export class MessagingStore {
     });
   }
 
-  async send(id: string, body: string, asOrgId?: string) {
+  async send(id: string, body: string, asOrgId?: string, attachments: AttachmentDto[] = []) {
     const text = body.trim();
-    if (!text) return;
+    if (!text && !attachments.length) return;
     const t = this.state.threads[id];
     const org = t?.postAs.find((o) => o.id === asOrgId) ?? t?.postAs[0];
     const clientMsgId = newId();
     const temp: PendingMessage = {
       id: `pending:${clientMsgId}`, conversationId: id, seq: Number.MAX_SAFE_INTEGER, kind: "TEXT", body: text, deleted: false,
-      createdAt: new Date().toISOString(), attachments: [], pending: true,
+      createdAt: new Date().toISOString(), attachments, pending: true,
       sender: { userId: this.state.me.userId, name: this.state.me.name, orgId: org?.id ?? "", orgName: org?.name ?? "" },
     };
     this.setThread(id, (cur) => ({ messages: [...cur.messages, temp] }));
@@ -277,7 +277,8 @@ export class MessagingStore {
   private async deliver(id: string, temp: PendingMessage, clientMsgId: string, asOrgId?: string) {
     try {
       const saved = await api<MessageDto>(`/api/messages/conversations/${id}/messages`, {
-        method: "POST", json: { body: temp.body, clientMsgId, ...(asOrgId ? { asOrgId } : {}) },
+        method: "POST",
+        json: { body: temp.body, clientMsgId, ...(asOrgId ? { asOrgId } : {}), ...(temp.attachments.length ? { attachmentIds: temp.attachments.map((a) => a.id) } : {}) },
       });
       this.setThread(id, (t) => ({ messages: t.messages.filter((x) => x.id !== temp.id) }));
       this.mergeMessages(id, [saved]);
@@ -290,9 +291,20 @@ export class MessagingStore {
     }
   }
 
+  /** Uploads a file into a conversation; it is private to you until sent with a message. */
+  async uploadAttachment(id: string, file: File): Promise<AttachmentDto> {
+    const form = new FormData();
+    form.append("file", file);
+    return api<AttachmentDto>(`/api/messages/conversations/${id}/attachments`, { method: "POST", form });
+  }
+
+  async removeAttachment(attachmentId: string) {
+    await api(`/api/messages/attachments/${attachmentId}`, { method: "DELETE" }).catch(() => undefined);
+  }
+
   async deleteMessage(id: string, messageId: string) {
     await api(`/api/messages/items/${messageId}`, { method: "DELETE" });
-    this.setThread(id, (t) => ({ messages: t.messages.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null } : m)) }));
+    this.setThread(id, (t) => ({ messages: t.messages.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null, attachments: [] } : m)) }));
   }
 
   /** Called while the thread is visible: marks everything up to the newest message read (debounced). */
@@ -394,7 +406,7 @@ export class MessagingStore {
   }
 
   private onDeleted(e: { conversationId: string; messageId: string }) {
-    this.setThread(e.conversationId, (t) => ({ messages: t.messages.map((m) => (m.id === e.messageId ? { ...m, deleted: true, body: null } : m)) }));
+    this.setThread(e.conversationId, (t) => ({ messages: t.messages.map((m) => (m.id === e.messageId ? { ...m, deleted: true, body: null, attachments: [] } : m)) }));
   }
 
   private onRead(e: { conversationId: string; userId: string; orgId: string; seq: number }) {
