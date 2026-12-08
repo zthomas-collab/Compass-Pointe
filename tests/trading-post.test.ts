@@ -1,11 +1,17 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Driver, Tx } from "@/server/db";
 import { runIn } from "@/server/db/context";
 import { listMessages, unreadSummary } from "@/server/modules/messaging";
 import {
   acceptProposal, browseListings, cancelTrade, completeTrade, createListing, declineProposal, getListing, listOrgListings,
-  listOrgProposals, setListingStatus, submitProposal, updateListing, withdrawProposal,
+  findListingPhoto, listOrgProposals, MAX_LISTING_PHOTOS, removeListingPhoto, setListingStatus, submitProposal, updateListing,
+  uploadListingPhoto, withdrawProposal,
 } from "@/server/modules/trading-post";
+import { LocalObjectStore } from "@/server/storage";
 import { freshDb } from "./helpers/db";
 import { grantRole, makeOrg, makeUser } from "./helpers/fixtures";
 
@@ -197,5 +203,35 @@ describe("trade workflow", () => {
     expect(new Set(mine.map((l) => l.status))).toEqual(new Set(["AVAILABLE", "CLOSED", "COMPLETED", "PENDING_TRADE"]));
     expect(await code(listOrgListings(db, bEd, npA))).toBe("NOT_FOUND");
     expect((await getListing(db, admin, mine[0].id)).id).toBe(mine[0].id);
+  });
+});
+
+describe("listing photos", () => {
+  it("editors add up to six re-encoded photos; only nonprofits can fetch them; removal deletes the file", async () => {
+    const store = new LocalObjectStore(mkdtempSync(path.join(tmpdir(), "ics-trade-")));
+    const png = (w: number) => sharp({ create: { width: w, height: 40, channels: 3, background: "#336699" } }).png().toBuffer();
+    const id = await createListing(db, aEd, npA, listing());
+    expect(await code(uploadListingPhoto(db, store, aEd, id, { bytes: await png(60), altText: "" }))).toBe("VALIDATION");
+    expect(await code(uploadListingPhoto(db, store, aView, id, { bytes: await png(60), altText: "Tables" }))).toBe("NOT_FOUND");
+    expect(await code(uploadListingPhoto(db, store, bEd, id, { bytes: await png(60), altText: "Tables" }))).toBe("NOT_FOUND");
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_LISTING_PHOTOS; i++) ids.push(await uploadListingPhoto(db, store, aEd, id, { bytes: await png(50 + i), altText: `Table photo ${i}` }));
+    expect(await code(uploadListingPhoto(db, store, aEd, id, { bytes: await png(90), altText: "One too many" }))).toBe("CONFLICT");
+    const d = await getListing(db, bEd, id);
+    expect(d.photos.map((p) => p.sortOrder)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(d.photos[0]).toMatchObject({ altText: "Table photo 0", width: 50, height: 40 });
+
+    const found = await findListingPhoto(db, bEd, ids[0]);
+    expect(found).not.toBeNull();
+    expect((await sharp((await store.get(found!.storageKey))!).metadata()).format).toBe("webp");
+    expect(await findListingPhoto(db, vEd, ids[0])).toBeNull();
+    expect(await findListingPhoto(db, pEd, ids[0])).toBeNull();
+
+    expect(await code(removeListingPhoto(db, store, bEd, ids[0]))).toBe("NOT_FOUND");
+    await removeListingPhoto(db, store, aEd, ids[0]);
+    expect(await store.get(found!.storageKey)).toBeNull();
+    // The freed slot is reused.
+    await uploadListingPhoto(db, store, aEd, id, { bytes: await png(70), altText: "Replacement" });
+    expect((await getListing(db, aEd, id)).photos.find((p) => p.sortOrder === 0)?.altText).toBe("Replacement");
   });
 });

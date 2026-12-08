@@ -70,6 +70,7 @@ CREATE TABLE trade_listing_photos (
   width       integer NOT NULL CHECK (width > 0),
   height      integer NOT NULL CHECK (height > 0),
   sort_order  smallint NOT NULL CHECK (sort_order BETWEEN 0 AND 5),
+  alt_text    text NOT NULL CHECK (length(alt_text) BETWEEN 3 AND 300),
   created_by  uuid NOT NULL REFERENCES users(id),
   created_at  timestamptz NOT NULL DEFAULT now(),
   UNIQUE (listing_id, sort_order)

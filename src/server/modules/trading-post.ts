@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Driver, Tx } from "../db";
 import { runIn } from "../db/context";
 import { AppError, fromDbError } from "../errors";
+import type { ObjectStore } from "../storage";
 import { parseOrThrow } from "./identity";
+import { processImage } from "./images";
 import { appendMessage, createTradeConversation } from "./messaging";
 import { appBaseUrl, brandName, enqueueEmail, writeAudit } from "./shared";
 
@@ -266,7 +269,7 @@ export type ProposalView = {
 };
 export type ListingDetail = ListingCard & {
   description: string; pickupNotes: string | null; countyId: string | null; statusChangedAt: string;
-  photos: { id: string; width: number; height: number; sortOrder: number }[];
+  photos: { id: string; width: number; height: number; sortOrder: number; altText: string }[];
   /** For the owning organization: every request. For anyone else: only their own organization's. */
   proposals: ProposalView[];
   canEdit: boolean;
@@ -288,8 +291,8 @@ export async function getListing(driver: Driver, userId: string, listingId: stri
          FROM trade_listings l LEFT JOIN organizations o ON o.id = l.org_id WHERE l.id = $1`, [listingId]);
     if (!r.length) throw listingNotFound();
     const l = r[0];
-    const photos = await tx.query<{ id: string; width: number; height: number; sort_order: number }>(
-      `SELECT id, width, height, sort_order FROM trade_listing_photos WHERE listing_id = $1 ORDER BY sort_order`, [listingId]);
+    const photos = await tx.query<{ id: string; width: number; height: number; sort_order: number; alt_text: string }>(
+      `SELECT id, width, height, sort_order, alt_text FROM trade_listing_photos WHERE listing_id = $1 ORDER BY sort_order`, [listingId]);
     const proposals = await tx.query<{
       id: string; listing_id: string; proposer_org_id: string; org_name: string | null; kind: "CLAIM" | "TRADE"; message: string;
       offered_in_return: string | null; quantity_requested: number; status: ProposalStatus; conversation_id: string | null;
@@ -310,7 +313,7 @@ export async function getListing(driver: Driver, userId: string, listingId: stri
       lookingFor: l.looking_for, city: l.city, state: l.state, postalCode: l.postal_code, countyId: l.county_id,
       pickupNotes: l.pickup_notes, status: l.status, createdAt: l.created_at.toISOString(), statusChangedAt: l.status_changed_at.toISOString(),
       mine: l.mine, photoCount: photos.length, canEdit: l.can_edit,
-      photos: photos.map((p) => ({ id: p.id, width: p.width, height: p.height, sortOrder: p.sort_order })),
+      photos: photos.map((p) => ({ id: p.id, width: p.width, height: p.height, sortOrder: p.sort_order, altText: p.alt_text })),
       proposals: proposals.map((p) => ({
         id: p.id, listingId: p.listing_id, proposerOrgId: p.proposer_org_id, proposerOrgName: p.org_name ?? "", kind: p.kind,
         message: p.message, offeredInReturn: p.offered_in_return, quantityRequested: p.quantity_requested, status: p.status,
@@ -558,4 +561,66 @@ export async function listOrgProposals(driver: Driver, userId: string, orgId: st
       listingTitle: p.title ?? "Listing no longer available", ownerOrgName: p.owner_name ?? "",
     }));
   });
+}
+
+// ---------------------------------------------------------------------------
+// Photos (up to six per listing). Re-encoded to WebP with metadata (including GPS) removed, as for site photos.
+// ---------------------------------------------------------------------------
+
+export const MAX_LISTING_PHOTOS = 6;
+const altSchema = z.string().trim().min(3, "Describe the photo for people using screen readers").max(300);
+
+export async function uploadListingPhoto(
+  driver: Driver, store: ObjectStore, userId: string, listingId: string, file: { bytes: Buffer; altText: unknown },
+): Promise<string> {
+  const alt = altSchema.safeParse(file.altText);
+  if (!alt.success) throw new AppError("VALIDATION", "Add a short description of the photo.", { altText: [alt.error.issues[0].message] });
+  // Authorize before the expensive work.
+  await runIn(driver, { kind: "system" }, async (tx) => {
+    const l = await lockListing(tx, listingId);
+    await assertTradeEditor(tx, userId, l.org_id).catch(() => { throw listingNotFound(); });
+    if (!["AVAILABLE", "PAUSED"].includes(l.status)) throw new AppError("CONFLICT", "Photos can be changed only while the listing is available or paused.");
+  });
+  const img = await processImage(file.bytes);
+  const key = `trade-photos/${randomUUID()}.webp`;
+  await store.put(key, img.bytes, "image/webp");
+  try {
+    return await runIn(driver, { kind: "system" }, async (tx) => {
+      const l = await lockListing(tx, listingId);
+      const used = await tx.query<{ sort_order: number }>(`SELECT sort_order FROM trade_listing_photos WHERE listing_id = $1`, [listingId]);
+      if (used.length >= MAX_LISTING_PHOTOS) throw new AppError("CONFLICT", `A listing can have up to ${MAX_LISTING_PHOTOS} photos. Remove one first.`);
+      const slot = [0, 1, 2, 3, 4, 5].find((n) => !used.some((u) => u.sort_order === n))!;
+      const r = await tx.query<{ id: string }>(
+        `INSERT INTO trade_listing_photos (listing_id, storage_key, width, height, sort_order, alt_text, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, [listingId, key, img.width, img.height, slot, alt.data, userId]);
+      await writeAudit(tx, { actorUserId: userId, actorOrgId: l.org_id, action: "TRADE_PHOTO_ADDED", subjectType: "trade_listing", subjectId: listingId });
+      return r[0].id;
+    });
+  } catch (err) {
+    await store.delete(key).catch(() => undefined);
+    throw fromDbError(err);
+  }
+}
+
+export async function removeListingPhoto(driver: Driver, store: ObjectStore, userId: string, photoId: string): Promise<{ listingId: string }> {
+  if (!uuid.safeParse(photoId).success) throw new AppError("NOT_FOUND", "Photo not found.");
+  const r = await runIn(driver, { kind: "system" }, async (tx) => {
+    const p = await tx.query<{ listing_id: string; storage_key: string }>(`SELECT listing_id, storage_key FROM trade_listing_photos WHERE id = $1`, [photoId]);
+    if (!p.length) throw new AppError("NOT_FOUND", "Photo not found.");
+    const l = await lockListing(tx, p[0].listing_id);
+    await assertTradeEditor(tx, userId, l.org_id).catch(() => { throw new AppError("NOT_FOUND", "Photo not found."); });
+    await tx.query(`DELETE FROM trade_listing_photos WHERE id = $1`, [photoId]);
+    await writeAudit(tx, { actorUserId: userId, actorOrgId: l.org_id, action: "TRADE_PHOTO_REMOVED", subjectType: "trade_listing", subjectId: l.id });
+    return { listingId: l.id, key: p[0].storage_key };
+  });
+  await store.delete(r.key).catch(() => undefined);
+  return { listingId: r.listingId };
+}
+
+/** A photo's storage key, only if the viewer may see its listing (row-level security decides). */
+export async function findListingPhoto(driver: Driver, userId: string, photoId: string): Promise<{ id: string; storageKey: string } | null> {
+  if (!uuid.safeParse(photoId).success) return null;
+  const r = await runIn(driver, { kind: "viewer", userId }, (tx) =>
+    tx.query<{ id: string; storage_key: string }>(`SELECT id, storage_key FROM trade_listing_photos WHERE id = $1`, [photoId]));
+  return r.length ? { id: r[0].id, storageKey: r[0].storage_key } : null;
 }

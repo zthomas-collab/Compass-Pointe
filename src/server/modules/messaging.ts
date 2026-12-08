@@ -576,3 +576,12 @@ export async function eligibleRecipients(driver: Driver, orgIds: string[], userI
     ));
   return new Set(rows.map((r) => r.user_id));
 }
+
+/** Whether to show messaging to this person: they actively belong to an active nonprofit or vendor organization. */
+export async function canUseMessaging(driver: Driver, userId: string): Promise<boolean> {
+  const r = await runIn(driver, { kind: "viewer", userId }, (tx) =>
+    tx.query<{ ok: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM unnest(ics.viewer_approved_org_ids()) AS v(org_id)
+                       WHERE ics.org_is_active(v.org_id) AND ics.org_account_class(v.org_id) IS NOT NULL) AS ok`));
+  return r[0].ok;
+}

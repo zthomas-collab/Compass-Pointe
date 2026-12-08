@@ -109,7 +109,7 @@ POST /messages ─► tx: bump last_seq, insert message, mark sender read ─►
 
 Emails are queued (proposal received, accepted, declined). Each links to `/trading-post/:id` or `/messages/:conversationId`, the routes the UI will add.
 
-## 3. Frontend architecture (to build next; not started)
+## 3. Frontend architecture (built)
 
 **One client store, two views.** A `MessagingProvider` mounted once in the root layout, for signed-in users only, owns:
 
@@ -142,9 +142,20 @@ type MessagingState = {
 4. **Real-time breaks silently in production.** Proxies buffer SSE, idle timeouts kill streams, a dropped LISTEN connection stops events on one instance. *Prevent:* `X-Accel-Buffering: no`, a 25 s heartbeat, LISTEN reconnects with backoff, and clients always resync on `ready`. Add a health metric (live connections per instance, notifications per minute).
 5. **Rate limits are per instance** (in-memory, as the runbook already notes). With N instances, effective limits are N×. Move to a shared store before scaling out.
 
+## Frontend as built
+
+- Store: `src/components/messaging/store.ts` (`MessagingStore`), provider and selector hook in `provider.tsx`. The layout mounts it only when `canUseMessaging` (member of an active nonprofit or vendor organization).
+- Shared pieces: `thread.tsx` (`Thread`, `ConversationList`, `Linkified`, `Presence`), used by `inbox.tsx` (`/messages`, `/messages/[conversationId]`) and `chat-dock.tsx`.
+- The header shows a Messages link with the unread count only in the phone/tablet menu; on wide screens the dock button carries the count, because a sixth account link wrapped the site links at 1280px.
+- Deleting a message asks for a second click ("Delete for everyone" / "Keep"). Failed sends stay in the thread with "Try again" and "Discard".
+- Trading Post: `src/app/trading-post/*` (browse, detail, edit), `src/app/dashboard/orgs/[orgId]/trading-post/*` (organization view, new listing), actions in `src/app/trading-post/actions.ts`, forms in `src/components/trade-forms.tsx`, labels and badges in `src/components/trade-status.tsx`. Accepting a request redirects to its message thread.
+- Listing photos: up to 6, alt text required, re-encoded to WebP (metadata removed), served by `GET /api/trading-post/photos/[photoId]` only to people whose row-level security lets them see the listing, never cached publicly.
+
 ## Known limits and next steps
 
-- **Uploads**: the attachment and photo tables exist; the upload and serve routes (re-encode images, malware-scan PDFs, serve only to authorized viewers) come with the UI.
+
+- **Message attachments**: the table exists but there is no upload or serve route and no composer control yet. Links in messages are clickable. Listing photos are done.
+- **Presence in the inbox list** is known only for conversations opened this session (presence is fetched per thread).
 - **Concurrency tests** run on PGlite, which is single-connection, so "simultaneous" calls are serialized there. Correctness under real concurrency rests on the unique indexes and row locks; add them to the existing real-PostgreSQL concurrency test.
 - **Vendor onboarding**: approval currently requires a primary service type (map legend) and nonprofit-oriented verification. Decide what verifying a vendor means and whether vendors appear on the public map or in Contacts (today they would if consented).
 - **Inbox paging** uses an activity-timestamp cursor; ties at the same millisecond can skip a row. Switch to a (timestamp, id) cursor if that ever matters.
