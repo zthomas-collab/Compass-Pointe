@@ -2,26 +2,28 @@
 
 import { useActionState } from "react";
 import type { FormState } from "@/app/auth/actions";
-import { Field, FieldError, FormMessage, SubmitButton } from "./forms";
+import { Field, FieldError, FormMessage, NewPasswordFields, SubmitButton, type KeptState } from "./forms";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 
-export function SignUpForm({ action }: { action: Action }) {
+export function SignUpForm({ action }: { action: (prev: KeptState, form: FormData) => Promise<KeptState> }) {
   const [state, formAction] = useActionState(action, {});
+  const v = state.values ?? {};
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} className="grid gap-4" key={JSON.stringify(v)}>
       <FormMessage state={state} />
-      <Field label="Your name" name="displayName" state={state} required autoComplete="name" />
-      <Field label="Email address" name="email" type="email" state={state} required autoComplete="email" />
+      <Field label="Your name" name="displayName" state={state} required autoComplete="name" defaultValue={v.displayName} />
+      <Field label="Email address" name="email" type="email" state={state} required autoComplete="email" defaultValue={v.email} />
+      <NewPasswordFields state={state} />
       <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="acceptTerms" className="mt-1 h-5 w-5" required />
+        <input type="checkbox" name="acceptTerms" className="mt-1 h-5 w-5" required defaultChecked={v.acceptTerms === "on"} />
         <span>
           I have read the <a className="underline" href="/safety">privacy and safety notice</a> and agree that my information is used to
           review my request and contact me about it.
         </span>
       </label>
       <FieldError state={state} name="acceptTerms" />
-      <SubmitButton>Email me a confirmation link</SubmitButton>
+      <SubmitButton>Create account</SubmitButton>
     </form>
   );
 }

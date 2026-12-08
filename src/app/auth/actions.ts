@@ -3,16 +3,7 @@
 import { redirect } from "next/navigation";
 import { actionErrorState } from "@/server/action-state";
 import { getDriver } from "@/server/db";
-import { AppError } from "@/server/errors";
-import {
-  assertDevAuthAllowed,
-  confirmEmail,
-  consumeSignIn,
-  registerOrganization,
-  requestSignIn,
-  resolveSession,
-  revokeSession,
-} from "@/server/modules/identity";
+import { assertAuthAllowed, registerOrganization, resolveSession, revokeSession, signInWithPassword } from "@/server/modules/identity";
 import { rateLimit } from "@/server/rate-limit";
 import { clearSessionCookie, clientKey, getSessionToken, postSignInPath, setSessionCookie } from "@/server/session";
 
@@ -20,6 +11,18 @@ export type { FormState } from "@/server/action-state";
 import type { FormState } from "@/server/action-state";
 
 const toState = (err: unknown): FormState => actionErrorState(err, "auth");
+
+/** Form state that also hands back what was typed (never passwords), so a form keeps its values after an error. */
+export type AuthFormState = FormState & { values?: Record<string, string> };
+
+export async function keptValues(form: FormData): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of form.entries()) {
+    if (typeof v !== "string" || k === "password" || k === "passwordConfirm" || k.startsWith("$")) continue;
+    out[k] = k in out ? `${out[k]},${v}` : v;
+  }
+  return out;
+}
 
 async function limited(bucket: string, limit: number): Promise<FormState | null> {
   const rl = rateLimit(`${bucket}:${await clientKey()}`, limit, 15 * 60_000);
@@ -31,56 +34,39 @@ async function landingFor(sessionToken: string): Promise<string> {
   return user ? postSignInPath(user) : "/dashboard";
 }
 
-export async function registerAction(_prev: FormState, form: FormData): Promise<FormState> {
-  assertDevAuthAllowed();
+/** Registers an organization and signs the registrant in. The organization then waits for administrator approval. */
+export async function registerAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+  assertAuthAllowed();
   const blocked = await limited("register", 5);
   if (blocked) return blocked;
+  let target = "/dashboard";
   try {
-    await registerOrganization(await getDriver(), {
+    const { sessionToken } = await registerOrganization(await getDriver(), {
       ...Object.fromEntries(form.entries()),
       additionalServiceTypes: form.getAll("additionalServiceTypes"),
     });
-    return { ok: true, message: "Check your email for a confirmation link. Your organization will then be reviewed." };
-  } catch (err) {
-    return toState(err);
-  }
-}
-
-export async function confirmEmailAction(_prev: FormState, form: FormData): Promise<FormState> {
-  assertDevAuthAllowed();
-  let target = "/dashboard";
-  try {
-    const { sessionToken } = await confirmEmail(await getDriver(), String(form.get("token") ?? ""));
     await setSessionCookie(sessionToken);
     target = await landingFor(sessionToken);
   } catch (err) {
-    return toState(err);
+    return { ...toState(err), values: await keptValues(form) };
   }
   redirect(target);
 }
 
-export async function requestSignInAction(_prev: FormState, form: FormData): Promise<FormState> {
-  assertDevAuthAllowed();
+export async function signInAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+  assertAuthAllowed();
   const blocked = await limited("signin", 10);
   if (blocked) return blocked;
-  try {
-    await requestSignIn(await getDriver(), form.get("email"));
-  } catch (err) {
-    if (!(err instanceof AppError) || err.code !== "VALIDATION") return toState(err);
-    return { error: "Enter a valid email address.", fieldErrors: { email: ["Enter a valid email address"] } };
-  }
-  return { ok: true, message: "If that email belongs to a confirmed organization account, a sign-in link is on its way." };
-}
-
-export async function consumeSignInAction(_prev: FormState, form: FormData): Promise<FormState> {
-  assertDevAuthAllowed();
   let target = "/dashboard";
   try {
-    const { sessionToken } = await consumeSignIn(await getDriver(), String(form.get("token") ?? ""));
+    const { sessionToken } = await signInWithPassword(await getDriver(), {
+      email: form.get("email") ?? "",
+      password: form.get("password") ?? "",
+    });
     await setSessionCookie(sessionToken);
     target = await landingFor(sessionToken);
   } catch (err) {
-    return toState(err);
+    return { ...toState(err), values: await keptValues(form) };
   }
   redirect(target);
 }

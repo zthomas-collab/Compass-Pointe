@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Driver } from "@/server/db";
 import { runIn } from "@/server/db/context";
-import { consumeSignIn, requestSignIn, resolveSession } from "@/server/modules/identity";
+import { resolveSession, setPassword, signInWithPassword } from "@/server/modules/identity";
 import { createCounty } from "@/server/modules/counties";
 import { beginMfaEnrollment, confirmMfaEnrollment, getMfaStatus, operatorResetMfa, resetMfaForUser, verifyMfaChallenge } from "@/server/modules/mfa";
 import { base32Decode, base32Encode, decryptSecret, encryptSecret, hotp, otpauthUri, stepAt, verifyTotp } from "@/server/totp";
@@ -47,17 +47,16 @@ let db: Driver;
 let exec: string, user: string, other: string;
 const emails = new Map<string, string>();
 
-const latestToken = async (email: string) => {
-  const rows = await runIn(db, { kind: "system" }, (tx) =>
-    tx.query<{ body_text: string }>(`SELECT body_text FROM notification_jobs WHERE recipient_email = $1 ORDER BY created_at DESC LIMIT 1`, [email]),
-  );
-  return rows[0].body_text.match(/token=([A-Za-z0-9_-]+)/)![1];
-};
+const TEST_PASSWORD = "test password 123";
+const withPassword = new Set<string>();
 
-/** A fresh session through the real sign-in path (single-use link). */
+/** A fresh session through the real sign-in path (email + password). */
 const signIn = async (email: string): Promise<string> => {
-  await requestSignIn(db, email);
-  return (await consumeSignIn(db, await latestToken(email))).sessionToken;
+  if (!withPassword.has(email)) {
+    await setPassword(db, email, TEST_PASSWORD, "test");
+    withPassword.add(email);
+  }
+  return (await signInWithPassword(db, { email, password: TEST_PASSWORD })).sessionToken;
 };
 
 const currentCode = async (userId: string, offsetSteps = 0) => {

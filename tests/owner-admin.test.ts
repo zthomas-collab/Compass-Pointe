@@ -97,3 +97,27 @@ describe("ensureOwnerAdmins", () => {
     expect(again.granted).toEqual([]);
   });
 });
+
+describe("OWNER_ADMIN_PASSWORD", () => {
+  it("sets the built-in owner's password, then leaves it alone until the setting changes", async () => {
+    const { signInWithPassword } = await import("@/server/modules/identity");
+    const { applyOwnerPassword } = await import("@/server/owner-admin");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await ensureOwnerAdmins(db, { NODE_ENV: "production", OWNER_ADMIN_PASSWORD: "owner password one" });
+    expect((await signInWithPassword(db, { email: "zthomas@hiraethventures.com", password: "owner password one" })).userId).toBeTruthy();
+    expect(await applyOwnerPassword(db, { OWNER_ADMIN_PASSWORD: "owner password one" })).toBe(false);
+    expect(await applyOwnerPassword(db, { OWNER_ADMIN_PASSWORD: "owner password two" })).toBe(true);
+    await expect(signInWithPassword(db, { email: "zthomas@hiraethventures.com", password: "owner password one" })).rejects.toMatchObject({ code: "VALIDATION" });
+    expect((await signInWithPassword(db, { email: "zthomas@hiraethventures.com", password: "owner password two" })).userId).toBeTruthy();
+    log.mockRestore();
+  });
+
+  it("ignores a password that is too short, and does nothing when unset", async () => {
+    const { applyOwnerPassword } = await import("@/server/owner-admin");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await applyOwnerPassword(db, { OWNER_ADMIN_PASSWORD: "short" })).toBe(false);
+    expect(warn).toHaveBeenCalled();
+    expect(await applyOwnerPassword(db, {})).toBe(false);
+    warn.mockRestore();
+  });
+});

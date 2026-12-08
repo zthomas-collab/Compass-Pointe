@@ -5,7 +5,7 @@ import { SignUpForm } from "@/components/assistance-forms";
 import { SignInForm } from "@/components/forms";
 import { assistanceReadiness } from "@/server/modules/assistance";
 import { getCurrentUser } from "@/server/session";
-import { requestSignInAction } from "../auth/actions";
+import { signInAction } from "../auth/actions";
 import { signUpAction } from "../assistance/actions";
 import { NotReady } from "@/components/assistance-ui";
 
@@ -27,8 +27,7 @@ export default async function SignUpPage() {
       </aside>
       <p className="mt-5 text-muted">
         <strong className="text-ink">For help that needs follow-up</strong> (case management, repairs, financial or housing
-        assistance), create a free account to send a request and track its progress. We email you a link, so there is no
-        password to remember.
+        assistance), create a free account with your email and a password to send a request and track its progress.
       </p>
       <section className="card mt-5 p-4" aria-labelledby="new-account">
         <h2 id="new-account" className="text-xl">New here? Create an account</h2>
@@ -36,7 +35,7 @@ export default async function SignUpPage() {
       </section>
       <section className="card mt-5 p-4" aria-labelledby="have-account">
         <h2 id="have-account" className="text-xl">Already have an account? Sign in</h2>
-        <div className="mt-3"><SignInForm action={requestSignInAction} emailLabel="Email address" /></div>
+        <div className="mt-3"><SignInForm action={signInAction} emailLabel="Email address" /></div>
       </section>
       <p className="mt-4 text-sm">Organizations that stage resources register <Link className="underline" href="/signin?tab=register">here</Link>.</p>
     </div>

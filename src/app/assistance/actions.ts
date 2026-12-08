@@ -13,12 +13,12 @@ import {
   uploadApplicationDocument,
   withdrawApplication,
 } from "@/server/modules/assistance";
-import { assertDevAuthAllowed, registerPublicAccount } from "@/server/modules/identity";
+import { assertAuthAllowed, registerPublicAccount } from "@/server/modules/identity";
 import { rateLimit } from "@/server/rate-limit";
-import { clientKey, requireUser } from "@/server/session";
+import { clientKey, requireUser, setSessionCookie } from "@/server/session";
 import { getObjectStore } from "@/server/storage";
 import { getScanner } from "@/server/scanner";
-import type { FormState } from "../auth/actions";
+import { keptValues, type AuthFormState, type FormState } from "../auth/actions";
 
 const toState = (err: unknown): FormState => actionErrorState(err, "assistance");
 
@@ -29,17 +29,18 @@ async function limited(bucket: string, limit: number, userId?: string): Promise<
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "");
 
-/** Resident sign-up. Always answers the same way, so it cannot reveal which emails have accounts. */
-export async function signUpAction(_prev: FormState, form: FormData): Promise<FormState> {
-  assertDevAuthAllowed();
+/** Resident sign-up: creates the account with its password, signs in and goes to the assistance page. */
+export async function signUpAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+  assertAuthAllowed();
   const blocked = await limited("signup", 5);
   if (blocked) return blocked;
   try {
-    await registerPublicAccount(await getDriver(), Object.fromEntries(form.entries()));
-    return { ok: true, message: "Check your email. If this address can create or sign in to an account, a link is on its way." };
+    const { sessionToken } = await registerPublicAccount(await getDriver(), Object.fromEntries(form.entries()));
+    await setSessionCookie(sessionToken);
   } catch (err) {
-    return toState(err);
+    return { ...toState(err), values: await keptValues(form) };
   }
+  redirect("/assistance");
 }
 
 export async function submitApplicationAction(_prev: FormState, form: FormData): Promise<FormState> {

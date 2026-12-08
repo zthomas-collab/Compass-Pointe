@@ -3,34 +3,28 @@ import type { Driver, Tx } from "../db";
 import { runIn } from "../db/context";
 import { AppError, fromDbError } from "../errors";
 import { ORG_TYPES } from "@/lib/domain";
-import { appBaseUrl, brandName, enqueueEmail, hashToken, newToken, writeAudit } from "./shared";
+import { dummyHash, hashPassword, passwordSchema, verifyPassword } from "../password";
+import { hashToken, newToken, writeAudit } from "./shared";
 
 /**
- * Identity module — DEV AUTH ADAPTER.
- * Email magic links + server-side sessions. This stands in for the managed
- * authentication provider (missing input M1) and MUST be replaced (with MFA for
- * privileged roles) before production. `assertDevAuthAllowed` enforces that.
+ * Identity module: email + password sign-in and server-side sessions.
+ * Passwords are stored only as salted scrypt hashes (src/server/password.ts). Staff with privileged roles also use an
+ * authenticator-app code (MFA), which production always requires.
  */
 
 export const SESSION_TTL_HOURS = 12;
-const EMAIL_CONFIRM_TTL_MIN = 60 * 24;
-const SIGN_IN_TTL_MIN = 15;
+const MAX_FAILED_SIGN_INS = 5;
+const LOCKOUT_MIN = 15;
+const BAD_CREDENTIALS = "That email and password do not match. Check them and try again.";
 
 /**
- * Sign-in is an emailed single-use link (15 min) plus, for staff, an authenticator-app code.
- * In production it is allowed only when that design is actually backed by real infrastructure:
- *   AUTH_PROVIDER=magic-link-mfa  +  EMAIL_TRANSPORT=smtp (links really get delivered)  +  MFA_ENCRYPTION_KEY set.
- * Anything else stays blocked. The old unsafe override is kept for explicit, acknowledged exceptions only.
+ * In production, sign-in is allowed only when staff MFA can work (MFA_ENCRYPTION_KEY set), because every
+ * administrator must use an authenticator code there.
  */
-export function assertDevAuthAllowed(): void {
+export function assertAuthAllowed(): void {
   if (process.env.NODE_ENV !== "production") return;
-  if (process.env.AUTH_PROVIDER === "dev-magic-link-acknowledged-unsafe") return;
-  const ok =
-    process.env.AUTH_PROVIDER === "magic-link-mfa" && process.env.EMAIL_TRANSPORT === "smtp" && Boolean(process.env.MFA_ENCRYPTION_KEY);
-  if (!ok) {
-    throw new Error(
-      "Sign-in is disabled in production until AUTH_PROVIDER=magic-link-mfa, EMAIL_TRANSPORT=smtp (with SMTP_URL, EMAIL_FROM) and MFA_ENCRYPTION_KEY are configured.",
-    );
+  if (!process.env.MFA_ENCRYPTION_KEY) {
+    throw new Error("Sign-in is disabled in production until MFA_ENCRYPTION_KEY is configured.");
   }
 }
 
@@ -74,7 +68,9 @@ export const registrationSchema = z.object({
   primaryServiceType: serviceTypeCode,
   additionalServiceTypes: serviceTypeList,
   directoryConsent: checkbox,
-});
+  password: passwordSchema,
+  passwordConfirm: z.string(),
+}).refine((v) => v.password === v.passwordConfirm, { path: ["passwordConfirm"], message: "The two passwords do not match" });
 
 export type RegistrationInput = z.infer<typeof registrationSchema>;
 
@@ -86,86 +82,68 @@ export function parseOrThrow<T extends z.ZodTypeAny>(schema: T, input: unknown):
   return r.data;
 }
 
-async function upsertUser(tx: Tx, email: string, displayName: string): Promise<{ id: string; verified: boolean }> {
-  const rows = await tx.query<{ id: string; email_verified_at: Date | null }>(
-    `INSERT INTO users (email, display_name) VALUES ($1, $2)
-     ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-     RETURNING id, email_verified_at`,
-    [email, displayName],
+/**
+ * Finds the account for a registration, or creates it with the given password.
+ * An existing account is used only when the password is its own, so registering can never take over someone's account.
+ */
+async function accountForRegistration(tx: Tx, email: string, displayName: string, password: string): Promise<string> {
+  const existing = await tx.query<{ id: string; password_hash: string | null; status: string }>(
+    `SELECT id, password_hash, status FROM users WHERE email = $1`, [email]);
+  if (existing.length) {
+    const u = existing[0];
+    if (u.status !== "ACTIVE" || !(await verifyPassword(password, u.password_hash))) {
+      throw new AppError("VALIDATION", "An account with this email already exists. Enter its password, or sign in first.", {
+        email: ["An account with this email already exists"],
+      });
+    }
+    return u.id;
+  }
+  const rows = await tx.query<{ id: string }>(
+    `INSERT INTO users (email, display_name, password_hash, password_set_at) VALUES ($1, $2, $3, now()) RETURNING id`,
+    [email, displayName, await hashPassword(password)],
   );
-  return { id: rows[0].id, verified: rows[0].email_verified_at !== null };
+  return rows[0].id;
 }
 
-async function issueToken(tx: Tx, userId: string, purpose: "EMAIL_CONFIRM" | "SIGN_IN", ttlMin: number, orgId?: string) {
-  const token = newToken();
-  await tx.query(
-    `INSERT INTO auth_tokens (user_id, org_id, purpose, token_hash, expires_at)
-     VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))`,
-    [userId, orgId ?? null, purpose, hashToken(token), ttlMin],
-  );
-  return token;
-}
-
-/** Module C: organization registration. Creates PENDING_EMAIL org + ORG_ADMIN membership; queues confirmation email. */
-export async function registerOrganization(driver: Driver, raw: unknown): Promise<{ orgId: string }> {
+/**
+ * Module C: organization registration. Creates the organization ready for administrator review (PENDING_VERIFICATION),
+ * makes the registrant its ORG_ADMIN, opens SOP-001 and signs them in. No email confirmation step.
+ */
+export async function registerOrganization(driver: Driver, raw: unknown): Promise<{ orgId: string; sessionToken: string; userId: string }> {
   const input = parseOrThrow(registrationSchema, raw);
   try {
     return await registerTx(driver, input);
   } catch (err) {
+    if (err instanceof AppError) throw err;
     throw fromDbError(err);
   }
 }
 
-/**
- * Issues a fresh email-confirmation link for an organization still in PENDING_EMAIL.
- * Earlier unused confirmation links for that org are invalidated so only the newest works.
- */
-async function sendConfirmation(tx: Tx, userId: string, orgId: string, email: string, displayName: string): Promise<void> {
-  await tx.query(
-    `UPDATE auth_tokens SET consumed_at = now()
-      WHERE user_id = $1 AND org_id = $2 AND purpose = 'EMAIL_CONFIRM' AND consumed_at IS NULL`,
-    [userId, orgId],
-  );
-  const token = await issueToken(tx, userId, "EMAIL_CONFIRM", EMAIL_CONFIRM_TTL_MIN, orgId);
-  await enqueueEmail(tx, {
-    kind: "EMAIL_CONFIRM",
-    to: email,
-    subject: `${brandName()}: confirm your email for ${displayName}`,
-    body:
-      `Confirm your email to submit ${displayName} for verification:\n` +
-      `${appBaseUrl()}/auth/confirm?token=${token}\n\nThis link expires in 24 hours. ` +
-      `If you did not register, ignore this email.`,
-  });
-}
-
-async function registerTx(driver: Driver, input: RegistrationInput): Promise<{ orgId: string }> {
+async function registerTx(driver: Driver, input: RegistrationInput): Promise<{ orgId: string; sessionToken: string; userId: string }> {
   return runIn(driver, { kind: "system" }, async (tx) => {
-    const user = await upsertUser(tx, input.email, input.contactName);
+    const userId = await accountForRegistration(tx, input.email, input.contactName, input.password);
     // Duplicate guard: the same person re-submitting the same organization name while an
-    // application is still open does not create a second organization. If it is still awaiting
-    // email confirmation, a new link is sent instead. The caller sees the same response either way.
-    const existing = await tx.query<{ id: string; status: string; display_name: string }>(
-      `SELECT o.id, o.status::text AS status, o.display_name FROM organizations o
+    // application is still open does not create a second organization.
+    const existing = await tx.query<{ id: string; status: string }>(
+      `SELECT o.id, o.status::text AS status FROM organizations o
          JOIN organization_memberships m ON m.org_id = o.id AND m.user_id = $1
         WHERE o.status IN ('PENDING_EMAIL','PENDING_VERIFICATION') AND lower(o.display_name) = lower($2)
         ORDER BY o.created_at DESC LIMIT 1`,
-      [user.id, input.displayName],
+      [userId, input.displayName],
     );
     if (existing.length) {
-      if (existing[0].status === "PENDING_EMAIL") {
-        await sendConfirmation(tx, user.id, existing[0].id, input.email, existing[0].display_name);
-      }
       await writeAudit(tx, {
-        actorUserId: user.id, actorOrgId: existing[0].id, action: "ORG_REGISTRATION_DUPLICATE",
+        actorUserId: userId, actorOrgId: existing[0].id, action: "ORG_REGISTRATION_DUPLICATE",
         subjectType: "organization", subjectId: existing[0].id, details: { status: existing[0].status },
       });
-      return { orgId: existing[0].id };
+      return { orgId: existing[0].id, sessionToken: await createSession(tx, userId), userId };
     }
     const org = await tx.query<{ id: string }>(
       `INSERT INTO organizations (legal_name, display_name, org_type, contact_email, website, public_phone,
                                   description, registration_notes, created_by, public_email, requested_service_type,
-                                  directory_consent_at, directory_consent_by, public_postal_code)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $12 THEN now() END, CASE WHEN $12 THEN $9::uuid END, $13)
+                                  directory_consent_at, directory_consent_by, public_postal_code, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $12 THEN now() END, CASE WHEN $12 THEN $9::uuid END, $13,
+               'PENDING_VERIFICATION')
        RETURNING id`,
       [
         input.legalName,
@@ -176,7 +154,7 @@ async function registerTx(driver: Driver, input: RegistrationInput): Promise<{ o
         input.publicPhone || null,
         input.description || null,
         input.registrationNotes,
-        user.id,
+        userId,
         input.publicEmail ?? null,
         input.primaryServiceType,
         input.directoryConsent,
@@ -190,33 +168,24 @@ async function registerTx(driver: Driver, input: RegistrationInput): Promise<{ o
       [orgId, offered],
     );
     await tx.query(
-      `INSERT INTO organization_memberships (org_id, user_id, role, status) VALUES ($1, $2, 'ORG_ADMIN', 'INVITED')`,
-      [orgId, user.id],
+      `INSERT INTO organization_memberships (org_id, user_id, role, status) VALUES ($1, $2, 'ORG_ADMIN', 'ACTIVE')`,
+      [orgId, userId],
     );
-    await sendConfirmation(tx, user.id, orgId, input.email, input.displayName);
+    await tx.query(
+      `INSERT INTO sop_executions (sop_code, subject_type, subject_id, initiated_by, due_at)
+       VALUES ('SOP-001', 'organization', $1, $2, now() + interval '48 hours')`,
+      [orgId, userId],
+    );
     await writeAudit(tx, {
-      actorUserId: user.id,
+      actorUserId: userId,
       actorOrgId: orgId,
       action: "ORG_REGISTERED",
       subjectType: "organization",
       subjectId: orgId,
       details: { orgType: input.orgType },
     });
-    return { orgId };
+    return { orgId, sessionToken: await createSession(tx, userId), userId };
   });
-}
-
-async function consumeToken(tx: Tx, token: string, purpose: string) {
-  const rows = await tx.query<{ id: string; user_id: string; org_id: string | null }>(
-    `UPDATE auth_tokens SET consumed_at = now()
-      WHERE token_hash = $1 AND purpose = $2 AND consumed_at IS NULL AND expires_at > now()
-      RETURNING id, user_id, org_id`,
-    [hashToken(token), purpose],
-  );
-  if (rows.length === 0) throw new AppError("VALIDATION", "This link is invalid, expired, or has already been used.");
-  const user = await tx.query<{ status: string }>(`SELECT status FROM users WHERE id = $1`, [rows[0].user_id]);
-  if (user[0]?.status !== "ACTIVE") throw new AppError("FORBIDDEN", "This account is disabled.");
-  return rows[0];
 }
 
 async function createSession(tx: Tx, userId: string): Promise<string> {
@@ -231,112 +200,90 @@ async function createSession(tx: Tx, userId: string): Promise<string> {
   return token;
 }
 
-/** Consumes an email confirmation link: verifies email, moves org to PENDING_VERIFICATION, opens SOP-001, signs in. */
-export async function confirmEmail(driver: Driver, token: string): Promise<{ sessionToken: string; userId: string }> {
-  return runIn(driver, { kind: "system" }, async (tx) => {
-    const t = await consumeToken(tx, token, "EMAIL_CONFIRM");
-    await tx.query(`UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1`, [t.user_id]);
-    if (t.org_id) {
-      const moved = await tx.query<{ id: string }>(
-        `UPDATE organizations SET status = 'PENDING_VERIFICATION' WHERE id = $1 AND status = 'PENDING_EMAIL' RETURNING id`,
-        [t.org_id],
-      );
-      if (moved.length) {
-        // Membership becomes active only once the registrant proves control of the email address.
-        await tx.query(
-          `UPDATE organization_memberships SET status = 'ACTIVE' WHERE org_id = $1 AND user_id = $2 AND status = 'INVITED'`,
-          [t.org_id, t.user_id],
-        );
-        await tx.query(
-          `INSERT INTO sop_executions (sop_code, subject_type, subject_id, initiated_by, due_at)
-           VALUES ('SOP-001', 'organization', $1, $2, now() + interval '48 hours')`,
-          [t.org_id, t.user_id],
-        );
-        await writeAudit(tx, {
-          actorUserId: t.user_id,
-          actorOrgId: t.org_id,
-          action: "ORG_EMAIL_CONFIRMED",
-          subjectType: "organization",
-          subjectId: t.org_id,
-        });
-      }
-    }
-    return { sessionToken: await createSession(tx, t.user_id), userId: t.user_id };
-  });
-}
+const signInSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254),
+  password: z.string().min(1, "Enter your password").max(1000),
+});
 
 /**
- * Always succeeds from the caller's perspective (no account enumeration).
- * Confirmed users get a sign-in link. Applicants who never confirmed (lost or expired link)
- * get fresh confirmation links for their pending applications instead — no dead end.
+ * Email + password sign-in. Unknown emails, wrong passwords and accounts without a password all get the same answer
+ * and take about the same time. After MAX_FAILED_SIGN_INS wrong passwords the account is locked for LOCKOUT_MIN minutes.
  */
-export async function requestSignIn(driver: Driver, rawEmail: unknown): Promise<void> {
-  const email = parseOrThrow(z.string().trim().toLowerCase().email().max(254), rawEmail);
-  await runIn(driver, { kind: "system" }, async (tx) => {
-    const u = await tx.query<{ id: string; verified: boolean }>(
-      `SELECT id, email_verified_at IS NOT NULL AS verified FROM users WHERE email = $1 AND status = 'ACTIVE'`,
-      [email],
+export async function signInWithPassword(driver: Driver, raw: unknown): Promise<{ sessionToken: string; userId: string }> {
+  const input = parseOrThrow(signInSchema, raw);
+  // Failures are returned, not thrown, inside the transaction: a throw would roll back the failed-attempt count.
+  const result = await runIn(driver, { kind: "system" }, async (tx): Promise<{ sessionToken: string; userId: string } | { error: string }> => {
+    const rows = await tx.query<{ id: string; password_hash: string | null; locked: boolean }>(
+      `SELECT id, password_hash, coalesce(password_locked_until > now(), false) AS locked
+         FROM users WHERE email = $1 AND status = 'ACTIVE'`,
+      [input.email],
     );
-    if (!u.length) return;
-    if (!u[0].verified) {
-      const pending = await tx.query<{ id: string; display_name: string }>(
-        `SELECT o.id, o.display_name FROM organizations o
-           JOIN organization_memberships m ON m.org_id = o.id AND m.user_id = $1
-          WHERE o.status = 'PENDING_EMAIL' ORDER BY o.created_at DESC LIMIT 3`,
-        [u[0].id],
-      );
-      for (const o of pending) await sendConfirmation(tx, u[0].id, o.id, email, o.display_name);
-      return;
+    const u = rows[0];
+    if (!u) {
+      await verifyPassword(input.password, await dummyHash());
+      return { error: BAD_CREDENTIALS };
     }
-    const token = await issueToken(tx, u[0].id, "SIGN_IN", SIGN_IN_TTL_MIN);
-    await enqueueEmail(tx, {
-      kind: "SIGN_IN",
-      to: email,
-      subject: `Your ${brandName()} sign-in link`,
-      body: `Sign in: ${appBaseUrl()}/auth/callback?token=${token}\n\nThis link expires in ${SIGN_IN_TTL_MIN} minutes and works once.`,
-    });
+    if (u.locked) return { error: `Too many wrong passwords. This account is locked for up to ${LOCKOUT_MIN} minutes.` };
+    if (!(await verifyPassword(input.password, u.password_hash ?? (await dummyHash())))) {
+      await tx.query(
+        `UPDATE users SET password_failed_attempts = password_failed_attempts + 1,
+                          password_locked_until = CASE WHEN password_failed_attempts + 1 >= $2
+                                                       THEN now() + make_interval(mins => $3) END
+          WHERE id = $1`,
+        [u.id, MAX_FAILED_SIGN_INS, LOCKOUT_MIN],
+      );
+      return { error: BAD_CREDENTIALS };
+    }
+    await tx.query(`UPDATE users SET password_failed_attempts = 0, password_locked_until = NULL WHERE id = $1`, [u.id]);
+    await writeAudit(tx, { actorUserId: u.id, action: "SIGNED_IN", subjectType: "user", subjectId: u.id });
+    return { sessionToken: await createSession(tx, u.id), userId: u.id };
+  });
+  if ("error" in result) throw new AppError("VALIDATION", result.error);
+  return result;
+}
+
+/** Sets (or replaces) an account's password and clears any lockout. Used by the CLI and the built-in owner setup. */
+export async function setPassword(driver: Driver, rawEmail: unknown, rawPassword: unknown, reason: string): Promise<string> {
+  const email = parseOrThrow(z.string().trim().toLowerCase().email().max(254), rawEmail);
+  const password = parseOrThrow(passwordSchema, rawPassword);
+  const hash = await hashPassword(password);
+  return runIn(driver, { kind: "system" }, async (tx) => {
+    const rows = await tx.query<{ id: string }>(
+      `UPDATE users SET password_hash = $2, password_set_at = now(), password_failed_attempts = 0, password_locked_until = NULL
+        WHERE email = $1 RETURNING id`,
+      [email, hash],
+    );
+    if (!rows.length) throw new AppError("NOT_FOUND", `No account for ${email}.`);
+    await writeAudit(tx, { actorUserId: null, action: "PASSWORD_SET", subjectType: "user", subjectId: rows[0].id, details: { reason } });
+    return rows[0].id;
   });
 }
 
 export const publicRegistrationSchema = z.object({
   displayName: z.string().trim().min(2, "Enter your name").max(120),
   email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254),
+  password: passwordSchema,
+  passwordConfirm: z.string(),
   acceptTerms: checkbox.refine((v) => v === true, "Please accept the privacy notice to continue"),
-});
+}).refine((v) => v.password === v.passwordConfirm, { path: ["passwordConfirm"], message: "The two passwords do not match" });
 
-/**
- * Public account sign-up (residents and volunteers). Always succeeds from the caller's point of view, so it cannot be
- * used to discover who has an account: a new address gets a confirmation link, a confirmed one gets a sign-in link.
- */
-export async function registerPublicAccount(driver: Driver, raw: unknown): Promise<void> {
+/** Public account sign-up (residents and volunteers): creates the account with its password and signs in. */
+export async function registerPublicAccount(driver: Driver, raw: unknown): Promise<{ sessionToken: string; userId: string }> {
   const input = parseOrThrow(publicRegistrationSchema, raw);
-  await runIn(driver, { kind: "system" }, async (tx) => {
-    const existing = await tx.query<{ id: string; verified: boolean }>(
-      `SELECT id, email_verified_at IS NOT NULL AS verified FROM users WHERE email = $1 AND status = 'ACTIVE'`, [input.email]);
-    if (existing.length && existing[0].verified) {
-      const token = await issueToken(tx, existing[0].id, "SIGN_IN", SIGN_IN_TTL_MIN);
-      await enqueueEmail(tx, {
-        kind: "SIGN_IN", to: input.email, subject: `Your ${brandName()} sign-in link`,
-        body: `Sign in: ${appBaseUrl()}/auth/callback?token=${token}\n\nThis link expires in ${SIGN_IN_TTL_MIN} minutes and works once.`,
-      });
-      return;
-    }
-    const user = existing.length ? { id: existing[0].id } : await upsertUser(tx, input.email, input.displayName);
-    await tx.query(`UPDATE auth_tokens SET consumed_at = now() WHERE user_id = $1 AND org_id IS NULL AND purpose = 'EMAIL_CONFIRM' AND consumed_at IS NULL`, [user.id]);
-    const token = await issueToken(tx, user.id, "EMAIL_CONFIRM", EMAIL_CONFIRM_TTL_MIN);
-    await enqueueEmail(tx, {
-      kind: "EMAIL_CONFIRM", to: input.email, subject: `${brandName()}: confirm your email`,
-      body: `Confirm your email to finish creating your account:\n${appBaseUrl()}/auth/confirm?token=${token}\n\nThis link expires in 24 hours. If you did not sign up, ignore this email.`,
-    });
-    await writeAudit(tx, { actorUserId: user.id, action: "PUBLIC_ACCOUNT_REGISTERED", subjectType: "user", subjectId: user.id });
-  });
-}
-
-export async function consumeSignIn(driver: Driver, token: string): Promise<{ sessionToken: string; userId: string }> {
   return runIn(driver, { kind: "system" }, async (tx) => {
-    const t = await consumeToken(tx, token, "SIGN_IN");
-    await writeAudit(tx, { actorUserId: t.user_id, action: "SIGNED_IN", subjectType: "user", subjectId: t.user_id });
-    return { sessionToken: await createSession(tx, t.user_id), userId: t.user_id };
+    const existing = await tx.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [input.email]);
+    if (existing.length) {
+      throw new AppError("VALIDATION", "An account with this email already exists. Sign in instead.", {
+        email: ["An account with this email already exists"],
+      });
+    }
+    const rows = await tx.query<{ id: string }>(
+      `INSERT INTO users (email, display_name, password_hash, password_set_at) VALUES ($1, $2, $3, now()) RETURNING id`,
+      [input.email, input.displayName, await hashPassword(input.password)],
+    );
+    const userId = rows[0].id;
+    await writeAudit(tx, { actorUserId: userId, action: "PUBLIC_ACCOUNT_REGISTERED", subjectType: "user", subjectId: userId });
+    return { sessionToken: await createSession(tx, userId), userId };
   });
 }
 
