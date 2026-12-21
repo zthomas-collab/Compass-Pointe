@@ -12,6 +12,8 @@ import { ViewAsBar } from "@/components/view-as-bar";
 import { MessagingProvider } from "@/components/messaging/provider";
 import { MessagesLink } from "@/components/messaging/messages-link";
 import { ChatDock } from "@/components/messaging/chat-dock";
+import { HopeDock } from "@/components/hope";
+import { listMyOrganizations } from "@/server/modules/organizations";
 import { getDriver } from "@/server/db";
 import { canUseMessaging } from "@/server/modules/messaging";
 
@@ -77,6 +79,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const needsMfa = Boolean(user && isPrivileged(user) && !user.mfaEnrolled && privilegedMfaRequired());
   const isAdmin = user?.platformRoles.includes("PLATFORM_ADMIN") || user?.countyAdmin;
   const messaging = user ? await canUseMessaging(await getDriver(), user.id) : false;
+  // HOPE: members of at least one organization.
+  const hopeOrgs = user
+    ? (await listMyOrganizations(await getDriver(), user.id)).filter((o) => o.membershipStatus === "ACTIVE").map((o) => ({ id: o.id, name: o.displayName }))
+    : [];
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable}`}>
       <head>
@@ -138,6 +144,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </header>
         <main id="main" className="flex flex-1 flex-col">{children}</main>
         {messaging && <ChatDock />}
+        {hopeOrgs.length > 0 && <HopeDock orgs={hopeOrgs} />}
         <footer className="border-t border-line bg-surface px-4 py-3 text-center text-xs text-muted">
           <strong className="text-ink">{brand.name}</strong> is a nonprofit. Information is provided by
           participating organizations — always check timestamps. Road and resource reports are not official government

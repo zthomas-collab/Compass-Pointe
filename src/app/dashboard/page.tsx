@@ -65,6 +65,7 @@ export default async function DashboardPage() {
                 <div className="mt-4 flex items-center justify-between gap-2">
                   <h3 className="font-semibold">Staging sites ({sites.length})</h3>
                   <span className="flex flex-wrap gap-2">
+                    {o.membershipStatus === "ACTIVE" && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/hope`}>HOPE</Link>}
                     <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/projects`}>Projects</Link>
                     {canEdit && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/offers`}>Offers</Link>}
                     {o.orgType === "NONPROFIT" && !o.publicationSuspended && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/trading-post`}>Trading Post</Link>}
