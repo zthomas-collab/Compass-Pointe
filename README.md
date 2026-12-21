@@ -1,40 +1,97 @@
 # Crisis Compass
 
-**Disaster-recovery resource logistics, nonprofit coordination, and community assistance platform by Hiraeth Ventures.**  
-*(Formerly HopeGrid · Repository: `ICS-LAS`)*
-
-Crisis Compass is a mobile-first web platform and live map that shows where disaster-recovery resources are staged, whether they are currently available, who operates them, how to reach them, and when that information was last confirmed—while keeping sensitive operational sites restricted to authorized personnel.
-
-> **What Crisis Compass is not:** Crisis Compass is **not** a CRM, case-management system, emergency-dispatch tool, or payment processor. The map tracks **resources** (and, in upcoming phases, road conditions)—never individual people or requests for help. In-kind donations are coordinated directly between givers and organizations with no money handled on the platform.
+**Real-time disaster-recovery resource logistics, nonprofit coordination, and community assistance.**  
+*By Hiraeth Ventures (formerly HopeGrid · Repository: `ICS-LAS`)*
 
 ---
 
-## Core Capabilities
+## What It Does
 
-### 1. Public Resource Map & Directory
-- **Live MapLibre Map:** Clustering, text search, category filters, "near me" geolocation, list view, and an accessible full map key (axe: 0 violations).
-- **Freshness & Trust Indicators:** Color-coded markers with icons and status text driven by admin-confirmed service types (supplies, water, food, shelter, healthcare, FEMA/disaster case management, etc.). Automatically flags stale data as **"Unconfirmed"** after each category's freshness interval.
-- **Public Contacts (`/contacts`):** Opt-in directory ("Black Book") of verified organizations searchable by name, description, service type, and ZIP code + radius—no sign-in required.
-- **Organization Profiles (`/orgs/<id>`):** Public pages featuring logos, websites, social links, counties served, accepted in-kind donations, and admin-approved external "Give money" links.
-- **Media Safety:** Supports one photo per staging location, automatically re-encoded with GPS/EXIF metadata stripped, restricted to the same visibility scope as the site itself.
+Crisis Compass is a **mobile-first web platform and live map** that connects disaster-affected communities, verified nonprofits, and volunteers around one shared, trustworthy source of truth.
 
-### 2. Disaster Events & Project Coordination
-- **Disaster Events (`/events`, `/events/<slug>`):** Executives define disaster areas by county (optionally narrowed to specific ZIP codes) and manage their lifecycle: `DRAFT` → `ACTIVE` → `RECOVERY` → `CLOSED`. Drafts are hidden at the database level; closed events remain public as archives.
-- **Need-Based Projects (`/volunteer/projects`):** Approved organizations post local projects with volunteer roles, shifts (in Eastern Time), slot counts, and urgency levels. County Administrators or Executives review and approve submissions before publication; editing a published project automatically returns it for review. Exact site addresses remain private.
-- **Dynamic Event–Project Links:** Organizations attach projects to matching disaster events. Links are re-validated on every read so projects that move out of the area, pause, return to review, or belong to a suspended org drop off immediately. Administrators can detach misaligned projects without override.
+It tracks **resources, not people**: showing where aid is staged, whether it is currently open and available, who operates it, how to reach them, and **when that status was last confirmed**—while keeping sensitive operational sites restricted to authorized personnel.
 
-### 3. Volunteer & Donate Hub (`/volunteer`)
-- **Unified Entry Point:** One front door featuring ZIP search, urgent open shifts, section sub-navigation, and breadcrumbs.
-- **Account-Free Volunteer Sign-Up:** Volunteers claim open role slots with no account required. Spots are held for 24 hours and confirmed or canceled via explicit actions on an emailed private link. Database-level locking prevents overbooking under concurrent traffic. Confirmed volunteers unlock exact addresses and instructions; owning organizations, County Administrators, and Executives access the roster and mark attendance.
-- **In-Kind Giving (`/volunteer/donate`):** Guided chooser for donating supplies, equipment, space, or skills directly to organizations working an event. Organizations manage incoming offers (accept, schedule, complete, decline) from `/dashboard/orgs/<id>/offers`, triggering email notifications to givers. County Administrators can return offers to central triage.
+> **What Crisis Compass is *not*:** It is not a CRM, case-management tool, emergency-dispatch system, or payment processor. No individual requests for help are mapped, and no money is handled on the platform.
+
+---
+
+## The Problem It Solves
+
+After a disaster, communities rarely lack willingness to help—they lack **reliable, current, and safe coordination**:
+
+* **Stale, scattered information:** Supplies, water, food, shelter, and healthcare locations are buried across spreadsheets and social media posts. Survivors waste critical time traveling to closed or empty sites.
+* **Privacy & operational risks:** Posting exact staging addresses, volunteer locations, or unstripped site photos publicly can endanger both responders and residents.
+* **Volunteer & donation chaos:** Nonprofits struggle to fill shifts without overbooking, keep local projects aligned with shifting disaster boundaries, or triage incoming in-kind donations without duplicating effort.
+
+---
+
+## Key Features
+
+### 1. Live Public Resource Map & Directory (`/`)
+* **Interactive MapLibre Map:** Clustering, text search, category filters, "near me" geolocation, list view, and an accessible full map key (`axe`: 0 violations).
+* **Freshness & Trust Indicators:** Color-coded markers driven by admin-confirmed service types (water, food, supplies, shelter, healthcare, FEMA/disaster case management). Entries automatically flip to **"Unconfirmed"** once their category's freshness interval expires.
+* **Opt-In Organization Directory (`/contacts`):** Public "Black Book" of verified organizations searchable by name, service type, and ZIP code + radius—no sign-in required.
+* **Organization Profiles (`/orgs/<id>`):** Public pages with logos, service areas, accepted in-kind donations, and admin-approved external giving links.
+* **Built-In Media Safety:** One photo per staging location, automatically re-encoded with **GPS/EXIF metadata stripped**, inheriting the visibility rules of its site.
+
+### 2. Disaster Events & Need-Based Projects (`/events`, `/volunteer/projects`)
+* **County/ZIP-Scoped Disaster Events:** Executives define disaster zones and manage their lifecycle: `DRAFT → ACTIVE → RECOVERY → CLOSED`. Drafts are hidden at the database level; closed events remain public archives.
+* **Moderated Volunteer Projects:** Approved organizations post local projects with roles, shifts (Eastern Time), slot counts, and urgency levels. County Administrators or Executives approve submissions before publication—editing a published project automatically returns it to review. Exact site addresses stay private.
+* **Dynamic Event–Project Links:** Links between projects and disaster events are re-validated on every read. If a project pauses, moves out of the disaster area, returns to review, or belongs to a suspended org, it drops off the event page immediately.
+
+### 3. Frictionless Volunteer & Donate Hub (`/volunteer`)
+* **Account-Free Volunteer Sign-Up:** Volunteers claim open shift slots with zero account friction. Spots are held for 24 hours and confirmed via a private emailed link. **Database-level locking prevents overbooking** under concurrent traffic, unlocking exact addresses and instructions only after confirmation.
+* **Roster & Attendance Management:** Owning organizations, County Administrators, and Executives can view confirmed rosters and mark attendance.
+* **Direct In-Kind Giving (`/volunteer/donate`):** Guided chooser for donating supplies, equipment, space, or skills directly to organizations working an event. Orgs triage incoming offers (`accept`, `schedule`, `complete`, `decline`) at `/dashboard/orgs/<id>/offers`, triggering status emails to donors.
 
 ### 4. Security, Roles & Visibility Enforcement
-- **Multi-Layer Enforcement:** Four visibility levels enforced directly in **PostgreSQL** (roles, Row-Level Security, public read-model views, and triggers) as well as in application services.
-- **Role Scoping:** Platform Executives, County Administrators (scoped strictly to assigned counties), Organization Editors, and a new `VENDOR` account type (for backend messaging/trading).
-- **Auditability:** Append-only history and audit logs for staging sites, resources, availability updates, and administrative actions.
+* **Database-Level Isolation:** Four visibility levels enforced directly inside **PostgreSQL** (roles, Row-Level Security, read-model views, and triggers) in addition to application-layer checks.
+* **Scoped Roles:** Platform Executives, County Administrators (restricted to assigned counties), Organization Editors, and Vendor accounts.
+* **Full Auditability:** Append-only history and audit logs tracking staging sites, resources, availability changes, and administrative actions.
 
 ---
 
+## Project Status
+
+> ⚠️ **Not Production-Ready:** Currently running with a development auth adapter, local email queue (`/dev/outbox`), and a free no-SLA basemap provider.
+
+### Built & Verified
+* Configurable branding, County Admin scoping, and public org profiles.
+* End-to-end live MapLibre map, EXIF stripping, RLS visibility, and `/contacts` directory.
+* Full Disaster Events (`DRAFT → CLOSED`), moderated Projects, concurrency-safe Volunteer Sign-Up, dynamic Event–Project links, and In-Kind Offers workflow.
+* **343 automated tests** running against real PostgreSQL 18 + PostGIS 3.6 (PGlite), plus a live PostgreSQL concurrency test verifying zero double-booking on simultaneous sign-ups.
+
+### In Progress & Planned
+* 🚧 **Trading Post & Real-Time Messaging** *(Backend complete, UI pending)*: Surplus resource trading between verified nonprofits with DB-enforced state machines and real-time messaging (SSE + PostgreSQL `LISTEN/NOTIFY`).
+* ⏳ **Geographic Auto-Suggestions:** Automatic proposals for linking projects to matching disaster events (human-reviewed).
+* ⏳ **Goods Needs & Pledges:** Structured supply requests with public pledging.
+* ⏳ **Platform Hardening:** Road condition reporting, restricted authorized-only contacts, background notification worker, and managed auth/MFA.
+
+---
+
+## Key Routes
+
+| Route | Purpose |
+| :--- | :--- |
+| `/` | Public live resource map & list view |
+| `/events`, `/events/<slug>` | Active, recovery, and archived disaster events with linked needs |
+| `/volunteer` | Unified volunteer & in-kind donate hub |
+| `/volunteer/projects` | Searchable list of open volunteer projects & shifts |
+| `/volunteer/donate` | Guided in-kind donation chooser |
+| `/contacts` | Opt-in public directory of verified organizations |
+| `/orgs/<id>` | Public organization profile & approved external giving links |
+| `/dashboard/orgs/<id>/projects` | Org project & volunteer roster management |
+| `/dashboard/orgs/<id>/offers` | Incoming in-kind offer triage dashboard |
+| `/admin/events`, `/admin/projects`, `/admin/profiles` | Executive & County Administrator moderation workflows |
+| `/dev/outbox` | Local email queue (development only) |
+
+---
+
+## Documentation
+
+* **Planning:** [Upgrade Plan](09-crisis-compass-upgrade-plan) · [Gap Analysis](docs/10-gap-analysis.md)
+* **Design Docs:** Events & Projects · Volunteer Hub · Give to Organizations · Trading Post & Messaging
+* **Operations & Risk:** SOP-001 (Verification) · SOP-012 (Suspension/Reinstatement) · Milestones · Assumptions & Risks
 ## Project Status
 
 > **⚠️ Not Production-Ready:** Authentication currently uses a development adapter, email delivery is queued locally at `/dev/outbox` (no outbound email leaves the machine yet), and the basemap relies on a free no-SLA provider. See *Assumptions & Risks* for details.
@@ -51,44 +108,6 @@ Crisis Compass is a mobile-first web platform and live map that shows where disa
 | **Volunteer & Donate Hub** | Unified `/volunteer` hub, guided in-kind chooser (`/volunteer/donate`), permanent redirects from `/projects` → `/volunteer/projects`. |
 | **Give to Organizations** | Direct in-kind offers with `/dashboard/orgs/<id>/offers` workflow, admin-approved external donation links, event *Who's helping* section (*Migration 0017*). |
 
-### In Progress & Planned
-- 🚧 **Trading Post & Messaging (Backend Done, UI Pending):** Verified nonprofits can list, claim, and trade surplus resources with DB-enforced state machines. Includes org-to-org, vendor-to-vendor, and trade messaging with unread counts, read receipts, typing indicators, and presence via Server-Sent Events + PostgreSQL `LISTEN/NOTIFY` (*Migrations 0020–0022*).
-- ⏳ **Stage 5 — Event–Project Suggestions:** Geographic auto-proposals confirmed by a human reviewer.
-- ⏳ **Stage 6 — Goods Needs & Pledges:** Structured goods requests with public pledging.
-- ⏳ **Platform Hardening:** Road condition reports, restricted (authorized-only) contacts, operational dashboards, background notification worker, and managed auth/MFA (see Milestones / M4 email provider).
-
----
-
-## Testing & Verification
-
-The repository includes **343 automated tests** running against real **PostgreSQL 18 + PostGIS 3.6 (PGlite)**, plus an additional real-PostgreSQL concurrency test that executes when `DATABASE_URL` is configured (verifying zero overbooking on simultaneous volunteer sign-ups).
-
----
-
-## Key Routes
-
-| Route | Purpose |
-| :--- | :--- |
-| `/` | Public live resource map and list view |
-| `/events`, `/events/<slug>` | Active, recovery, and archived disaster events with local help & Needs |
-| `/volunteer` | Unified volunteer & in-kind donate hub |
-| `/volunteer/projects` | Searchable list of open volunteer projects & shifts *(redirects from `/projects`)* |
-| `/volunteer/donate` | Guided in-kind donation chooser |
-| `/contacts` | Public directory of opt-in verified organizations |
-| `/orgs/<id>` | Public organization profile and external giving links |
-| `/dashboard/orgs/<id>/projects` | Organization project and roster management |
-| `/dashboard/orgs/<id>/offers` | Incoming in-kind offer management |
-| `/admin/events`, `/admin/projects`, `/admin/profiles` | Executive & County Administrator moderation workflows |
-| `/dev/outbox` | Local email queue (development only) |
-
----
-
-## Documentation Index
-
-- **Upgrade Plan:** `09-crisis-compass-upgrade-plan`
-- **Gap Analysis & Remaining Work:** `docs/10-gap-analysis.md`
-- **Design Docs:** Events & Projects · Volunteer Hub · Give to Organizations · Trading Post & Messaging
-- **Operations & Risk:** SOP-001 (Verification) · SOP-012 (Suspension/Reinstatement) · Milestones · Assumptions & Risks
 
 ## Quick start
 
