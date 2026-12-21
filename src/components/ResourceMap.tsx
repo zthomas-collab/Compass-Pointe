@@ -14,7 +14,7 @@ import { StatusPill } from "./status-icons";
 import { MapLegend } from "./MapLegend";
 import { SiteDetail } from "./SiteDetail";
 import { BasicResourceMap, STATE_BOUNDARIES_URL, type MapBounds } from "./BasicResourceMap";
-import { BRAND_FOREST, CHARCOAL, fmtTime, statusMatch } from "./map-shared";
+import { BRAND_NAVY, CHARCOAL, RESTRICTED, fmtTime, statusMatch } from "./map-shared";
 import type { MapResult, PlaceHit } from "@/server/modules/map";
 import type { ServiceType } from "@/server/modules/directory";
 
@@ -37,9 +37,9 @@ const US_STYLE: StyleSpecification = {
     },
   },
   layers: [
-    { id: "water", type: "background", paint: { "background-color": "#dceaf2" } },
-    { id: "state-fill", type: "fill", source: "states", paint: { "fill-color": "#edf2e6" } },
-    { id: "state-border", type: "line", source: "states", paint: { "line-color": "#71867d", "line-width": 1 } },
+    { id: "water", type: "background", paint: { "background-color": "#dbe4ee" } },
+    { id: "state-fill", type: "fill", source: "states", paint: { "fill-color": "#f1f3f6" } },
+    { id: "state-border", type: "line", source: "states", paint: { "line-color": "#7b8696", "line-width": 1 } },
   ],
 };
 
@@ -210,16 +210,16 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
             clearTimeout(startupTimer);
             map.addSource("sites", { type: "geojson", data: { type: "FeatureCollection", features: [] }, cluster: true, clusterRadius: 45, clusterMaxZoom: 13 });
             map.addLayer({ id: "clusters", type: "circle", source: "sites", filter: ["has", "point_count"],
-              paint: { "circle-color": BRAND_FOREST, "circle-opacity": 0.9, "circle-radius": ["step", ["get", "point_count"], 16, 10, 22, 50, 28], "circle-stroke-width": 2, "circle-stroke-color": "#fff" } });
+              paint: { "circle-color": BRAND_NAVY, "circle-opacity": 0.9, "circle-radius": ["step", ["get", "point_count"], 16, 10, 22, 50, 28], "circle-stroke-width": 2, "circle-stroke-color": "#fff" } });
             map.addLayer({ id: "cluster-count", type: "symbol", source: "sites", filter: ["has", "point_count"],
               layout: { "text-field": ["get", "point_count_abbreviated"], "text-size": 13, "text-font": ["Noto Sans Regular"] }, paint: { "text-color": "#fff" } });
             map.addLayer({ id: "points", type: "circle", source: "sites", filter: ["!", ["has", "point_count"]],
               paint: {
                 "circle-radius": 14,
-                // Fill + code = organization type. Dark outline = restricted (signed-in only). See map key.
+                // Fill + code = organization type. Crimson outline = restricted (signed-in only). See map key.
                 "circle-color": ["get", "color"],
                 "circle-stroke-width": ["case", ["get", "restricted"], 4, 2],
-                "circle-stroke-color": ["case", ["get", "restricted"], CHARCOAL, "#ffffff"],
+                "circle-stroke-color": ["case", ["get", "restricted"], RESTRICTED, "#ffffff"],
               } });
             map.addLayer({ id: "point-labels", type: "symbol", source: "sites", filter: ["!", ["has", "point_count"]],
               layout: { "text-field": ["get", "short"], "text-size": 10, "text-font": ["Noto Sans Bold"], "text-allow-overlap": true, "text-ignore-placement": true },
@@ -380,14 +380,14 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-line bg-surface px-3 py-2">
-        <div className="mb-2">
-          <h1 className="text-xl font-semibold leading-tight sm:text-2xl">Find help near you</h1>
+        <div className="mb-1.5">
+          <h1 className="text-lg font-semibold leading-tight sm:text-xl">Find help near you</h1>
           <p className="text-sm text-muted">
             Food, water, shelter and recovery services from verified organizations. Free, and no account needed.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <form onSubmit={runSearch} role="search" className="flex min-w-[16rem] flex-1 gap-2">
+          <form onSubmit={runSearch} role="search" className="flex min-w-0 basis-full gap-2 sm:basis-auto sm:min-w-[16rem] sm:flex-1">
             <label htmlFor="q" className="sr-only">Search by city, county, ZIP or address</label>
             <input id="q" className="input" placeholder="City, county, ZIP or address" value={query} onChange={(e) => setQuery(e.target.value)} />
             <button className="btn btn-primary" type="submit">Search</button>
@@ -404,10 +404,10 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
             {hits.length === 0 ? (
               <p className="text-sm text-muted">No listed sites match “{query}”. Try a nearby city or ZIP, or move the map.</p>
             ) : (
-              <ul className="flex flex-wrap gap-2" aria-label="Search results">
+              <ul className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Search results">
                 {hits.map((h) => (
-                  <li key={h.id}>
-                    <button className="btn btn-secondary text-sm" onClick={() => { setHits(null); setSelectedId(h.id); flyTo(h.lng, h.lat); }}>
+                  <li key={h.id} className="flex-none">
+                    <button className="btn btn-secondary whitespace-nowrap text-sm" onClick={() => { setHits(null); setSelectedId(h.id); flyTo(h.lng, h.lat); }}>
                       {h.name} <span className="text-muted">{h.label}</span>
                     </button>
                   </li>
@@ -416,24 +416,24 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
             )}
           </div>
         )}
-        <details className="mt-2">
-          <summary className="cursor-pointer text-sm font-semibold">
+        <details className="mt-1">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
             Filters{selectedCats.length ? ` (${selectedCats.length})` : ""}{confirmedOnly ? " · confirmed only" : ""}
           </summary>
-          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Resource categories">
+          <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Resource categories">
             {categories.map((c) => (
               <button key={c.code} type="button" aria-pressed={selectedCats.includes(c.code)} onClick={() => toggleCat(c.code)}
-                className={`badge cursor-pointer border px-3 py-1.5 text-sm ${selectedCats.includes(c.code) ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface"}`}>
+                className={`badge min-h-11 flex-none cursor-pointer whitespace-nowrap border px-3 text-sm sm:min-h-9 ${selectedCats.includes(c.code) ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface"}`}>
                 {c.label}
               </button>
             ))}
           </div>
-          <label className="mt-2 flex items-center gap-2 text-sm">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" checked={confirmedOnly} onChange={(e) => setConfirmedOnly(e.target.checked)} />
             Only show confirmed availability (excludes unconfirmed and expired listings)
           </label>
         </details>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
           {loading && <span className="text-muted">Loading…</span>}
           {!tooWide && lastSync && !stale && <span className="text-muted">Data as of {fmtTime(lastSync)}</span>}
           {!tooWide && data?.scope === "authenticated" && <span className="badge tone-warn">Signed in: includes restricted listings you are authorized to see</span>}
@@ -471,14 +471,14 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
           className={`${view === "list" ? "block" : "hidden"} relative w-full overflow-y-auto border-l border-line bg-bg md:block md:w-[22rem] md:flex-none xl:w-[26rem] ${stale ? "opacity-70" : ""}`}
         >
           {selected && <SiteDetail site={selected} stale={stale} onClose={() => setSelectedId(null)} />}
-          <h2 className="px-3 pt-3 text-sm font-semibold text-muted">
+          <h2 className="px-2 pt-2 text-sm font-semibold text-muted">
             {sites.length} site{sites.length === 1 ? "" : "s"} in this area{signedIn ? "" : " (public listings)"}
           </h2>
-          <ul className="grid gap-2 p-3">
+          <ul className="grid gap-1.5 p-2">
             {sites.map((s) => (
               <li key={s.id}>
                 <button
-                  className={`card w-full p-3 text-left ${s.id === selectedId ? "ring-2 ring-brand" : ""}`}
+                  className={`card w-full p-2.5 text-left ${s.id === selectedId ? "ring-2 ring-brand" : ""}`}
                   onClick={() => { setSelectedId(s.id); if (!mapFailed) mapRef.current?.easeTo({ center: [s.lng, s.lat] }); }}
                 >
                   <div className="flex items-start gap-2">
@@ -493,7 +493,7 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
                     )}
                     <span className="font-semibold">{s.name}</span>
                     {s.isSynthetic && <span className="badge tone-warn">SYNTHETIC DEMO</span>}
-                    {s.visibility !== "PUBLIC" && <span className="badge tone-warn">Restricted</span>}
+                    {s.visibility !== "PUBLIC" && <span className="badge tone-bad">Restricted</span>}
                     {s.projects.length > 0 && <span className="badge tone-brand">Volunteers needed</span>}
                   </div>
                   <div className="text-sm text-muted">{s.serviceLabel ? <span className="sr-only">{s.serviceLabel}. </span> : null}{s.orgName} · {[s.city, s.state].filter(Boolean).join(", ")} · {(distanceKm(center.lat, center.lng, s.lat, s.lng) * KM_TO_MI).toFixed(1)} mi</div>

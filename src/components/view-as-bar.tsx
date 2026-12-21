@@ -14,7 +14,7 @@ type Props = {
 export function ViewAsBar({ viewing, viewAs, stop }: Props) {
   const [state, formAction, pending] = useActionState(viewAs, {});
   return (
-    <aside aria-label="View as" className="bg-neutral-bg px-4 py-1.5 text-center text-sm">
+    <aside aria-label="View as" className="bg-neutral-bg px-3 text-center text-sm">
       <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
         <span>
           {viewing ? (
@@ -26,18 +26,18 @@ export function ViewAsBar({ viewing, viewAs, stop }: Props) {
         {(["citizen", "nonprofit"] as const).map((target) => (
           <form key={target} action={formAction}>
             <input type="hidden" name="target" value={target} />
-            <button className="font-semibold text-brand underline" disabled={pending}>
+            <button className="inline-flex min-h-11 items-center font-semibold text-brand underline" disabled={pending}>
               {target === "citizen" ? "Citizen" : "Nonprofit"}
             </button>
           </form>
         ))}
         {viewing && (
           <form action={stop}>
-            <button className="font-semibold text-brand underline">Back to my account</button>
+            <button className="inline-flex min-h-11 items-center font-semibold text-brand underline">Back to my account</button>
           </form>
         )}
       </div>
-      {state.error && <p role="alert" className="mt-1 text-bad">{state.error}</p>}
+      {state.error && <p role="alert" className="pb-1 text-bad">{state.error}</p>}
     </aside>
   );
 }

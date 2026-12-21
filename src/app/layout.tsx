@@ -62,7 +62,7 @@ function AccountLinks({ user, isAdmin, messaging, className }: { user: boolean; 
   ) : (
     <>
       <Link href="/signin" className={className}>Sign in</Link>
-      <Link href="/signin?tab=register" className="btn btn-attention min-h-10 px-3 py-1.5 text-sm">
+      <Link href="/signin?tab=register" className="btn btn-attention px-3 py-1.5 text-sm">
         Register Your Organization
       </Link>
     </>
@@ -94,11 +94,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">
           Skip to content
         </a>
-        <aside aria-label="Emergency information" className="bg-bad-bg px-4 py-1.5 text-center text-sm text-bad">
+        <aside aria-label="Emergency information" className="bg-bad-bg px-3 py-1 text-center text-sm text-bad">
           <strong>Life-threatening emergency? Call 911.</strong> {brand.name} coordinates resources; it does not dispatch help.
         </aside>
         {needsMfa && (
-          <aside aria-label="Security notice" className="bg-warn-bg px-4 py-1.5 text-center text-sm text-warn">
+          <aside aria-label="Security notice" className="bg-warn-bg px-3 py-1 text-center text-sm text-warn">
             <strong>Action needed:</strong> your role requires multi-factor authentication.{" "}
             <Link className="underline" href="/account/security?required=1">Set it up now</Link>
           </aside>
@@ -110,13 +110,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             stop={stopViewAsAction}
           />
         )}
-        <header className="border-b-4 border-gold bg-brand text-white">
+        <header className="border-b-2 border-gold bg-brand text-white">
           {/* Full width, with the same side padding as the map search below, so the header spans edge to edge on wide screens. */}
-          <nav aria-label="Main" className="flex w-full flex-wrap items-center gap-x-1 gap-y-1 px-3 py-2">
-            <div className="mr-auto py-1 xl:mr-0">
+          <nav aria-label="Main" className="flex w-full flex-wrap items-center gap-x-1 gap-y-1 px-3 py-1.5">
+            <div className="mr-auto xl:mr-0">
               {brand.logoPath ? (
-                <Link href="/" className="block rounded-md bg-white px-3 py-1.5 shadow-sm" aria-label={`${brand.name} home`}>
-                  <BrandLogo src={brand.logoPath} size={brand.logoSize} name={brand.name} tagline={brand.tagline} className="h-12 lg:h-14" />
+                <Link href="/" className="block rounded-md bg-white px-2 py-1" aria-label={`${brand.name} home`}>
+                  <BrandLogo src={brand.logoPath} size={brand.logoSize} name={brand.name} tagline={brand.tagline} className="h-9 lg:h-11" />
                 </Link>
               ) : (
                 <Link href="/" className="flex items-center gap-2 text-xl font-bold tracking-tight text-white" aria-label={`${brand.name} home`}>
@@ -135,17 +135,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {/* Phones and tablets: one compact Menu button so the search and "Find Help Near Me" stay near the top. Works without JavaScript. */}
             <MobileMenu
               summaryClassName={`${navLink} flex min-h-11 cursor-pointer list-none items-center gap-2 border border-white/40 px-3 [&::-webkit-details-marker]:hidden`}
-              panelClassName="absolute right-0 z-50 mt-2 grid w-64 gap-1 rounded-lg border border-line bg-brand p-2 shadow-lg"
+              panelClassName="absolute right-0 z-50 mt-1.5 grid w-64 gap-0.5 rounded-md border border-white/20 bg-brand p-1.5 shadow-md"
             >
-              <SiteLinks className={`${navLink} block min-h-11 py-2.5 text-base`} />
-              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} messaging={messaging} className={`${navLink} block min-h-11 py-2.5 text-base`} />
+              <SiteLinks className={`${navLink} flex min-h-11 items-center text-base`} />
+              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} messaging={messaging} className={`${navLink} flex min-h-11 items-center text-base`} />
             </MobileMenu>
           </nav>
         </header>
         <main id="main" className="flex flex-1 flex-col">{children}</main>
         {messaging && <ChatDock />}
         {hopeOrgs.length > 0 && <HopeDock orgs={hopeOrgs} />}
-        <footer className="border-t border-line bg-surface px-4 py-3 text-center text-xs text-muted">
+        <footer className="border-t border-line bg-surface px-3 py-2 text-center text-xs text-muted">
           <strong className="text-ink">{brand.name}</strong> is a nonprofit. Information is provided by
           participating organizations — always check timestamps. Road and resource reports are not official government
           notices. <Link className="text-brand underline" href="/safety">Safety &amp; corrections</Link>

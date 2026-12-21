@@ -8,8 +8,7 @@
  *   BRAND_COLOR_PRIMARY, BRAND_COLOR_INTERACTIVE, BRAND_COLOR_LINK, BRAND_COLOR_SOFT,
  *   BRAND_COLOR_ACCENT, BRAND_COLOR_BACKGROUND, BRAND_COLOR_TEXT   (each `#rrggbb`)
  *
- * Defaults are the Crisis Compass Carolinas identity. The hex values are provisional digital tokens drawn from
- * the official logo files (not verified official specifications). Overrides are
+ * Defaults are a civic navy/slate palette chosen for outdoor readability (all pairs WCAG AA or better). Overrides are
  * validated (strict hex only, so nothing can be injected into the generated CSS) and checked for
  * WCAG AA contrast; a failing or malformed override falls back to the default for that token.
  */
@@ -44,13 +43,13 @@ export type BrandConfig = {
 };
 
 export const DEFAULT_COLORS: BrandColors = {
-  primary: "#41491d", // Deep Heritage Olive
-  interactive: "#6b7352", // Muted Sage, deepened to keep >= 3:1 on white for focus rings and map graphics
-  link: "#41491d", // Deep Heritage Olive (text links)
-  soft: "#e7ddbd", // Soft Champagne
-  accent: "#b5a04d", // Refined Antique Gold (restrained accent; charcoal text on it)
-  background: "#f8f5ee", // Warm Ivory
-  text: "#20231c", // Executive Charcoal
+  primary: "#1b3a5c", // Civic Navy (11.6:1 with white text)
+  interactive: "#3d6290", // Slate Blue: focus rings and map graphics (6.3:1 on white)
+  link: "#1f4f86", // Link Blue (7.7:1 on the background)
+  soft: "#e8edf4", // Cool Mist: selected/supportive backgrounds
+  accent: "#e9b949", // Signal Gold: "Find Help Near Me" / register (9:1 with body text)
+  background: "#f4f6f9", // Cool Off-white page background
+  text: "#16202e", // Ink Navy (15:1 on the background)
 };
 
 /** The official logo (margin-trimmed copy of the uploaded file; originals are in /public/brand/originals). */
