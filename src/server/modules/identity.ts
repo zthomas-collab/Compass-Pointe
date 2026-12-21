@@ -188,14 +188,14 @@ async function registerTx(driver: Driver, input: RegistrationInput): Promise<{ o
   });
 }
 
-async function createSession(tx: Tx, userId: string): Promise<string> {
+async function createSession(tx: Tx, userId: string, expiresAt?: Date): Promise<string> {
   const token = newToken();
   await tx.query(
     // A user with MFA enrolled gets a session that cannot be used until the second factor is verified.
     `INSERT INTO sessions (user_id, token_hash, expires_at, mfa_verified_at)
-     SELECT $1, $2, now() + make_interval(hours => $3),
+     SELECT $1, $2, coalesce($4::timestamptz, now() + make_interval(hours => $3)),
             CASE WHEN u.mfa_secret_enc IS NULL THEN now() END FROM users u WHERE u.id = $1`,
-    [userId, hashToken(token), SESSION_TTL_HOURS],
+    [userId, hashToken(token), SESSION_TTL_HOURS, expiresAt ?? null],
   );
   return token;
 }
@@ -284,6 +284,79 @@ export async function registerPublicAccount(driver: Driver, raw: unknown): Promi
     const userId = rows[0].id;
     await writeAudit(tx, { actorUserId: userId, action: "PUBLIC_ACCOUNT_REGISTERED", subjectType: "user", subjectId: userId });
     return { sessionToken: await createSession(tx, userId), userId };
+  });
+}
+
+/**
+ * "View as": a platform administrator opens a session as one of the synthetic demo accounts, to see the site the way a
+ * member of the public or a nonprofit does. Only synthetic accounts can be entered, and every switch is audited.
+ */
+export const VIEW_AS_ACCOUNTS = {
+  citizen: { email: "citizen.demo@example.invalid", name: "[SYNTHETIC] Demo Citizen" },
+  nonprofit: { email: "pantry.editor@example.invalid", name: "[SYNTHETIC] Pantry Editor" },
+} as const;
+export type ViewAs = keyof typeof VIEW_AS_ACCOUNTS;
+
+/** The platform administrator behind a live, second-factor-complete session, or null. Read inside the caller's transaction. */
+async function viewAsAdminSession(tx: Tx, adminSessionToken: string): Promise<{ userId: string; expiresAt: Date } | null> {
+  const rows = await tx.query<{ user_id: string; expires_at: Date }>(
+    `SELECT s.user_id, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND s.mfa_verified_at IS NOT NULL
+        AND u.status = 'ACTIVE'
+        AND EXISTS (SELECT 1 FROM role_assignments r WHERE r.user_id = u.id AND r.role = 'PLATFORM_ADMIN'
+                     AND r.revoked_at IS NULL AND (r.expires_at IS NULL OR r.expires_at > now()))`,
+    [hashToken(adminSessionToken)],
+  );
+  return rows.length ? { userId: rows[0].user_id, expiresAt: rows[0].expires_at } : null;
+}
+
+/**
+ * Opens a demo session for a platform administrator, identified by their own session token, so a session revoked or
+ * expired meanwhile (a sign-out racing the switch) cannot start one. The demo session ends when the administrator's does.
+ */
+export async function startViewAs(driver: Driver, adminSessionToken: string, target: ViewAs): Promise<string> {
+  const account = VIEW_AS_ACCOUNTS[target];
+  return runIn(driver, { kind: "system" }, async (tx) => {
+    const admin = await viewAsAdminSession(tx, adminSessionToken);
+    if (!admin) throw new AppError("FORBIDDEN", "Only signed-in platform administrators can switch views.");
+    // The demo citizen has no organization, so it is created on first use. The nonprofit account comes from the seed.
+    if (target === "citizen") {
+      await tx.query(
+        `INSERT INTO users (email, display_name, email_verified_at, is_synthetic) VALUES ($1, $2, now(), true)
+         ON CONFLICT (email) DO NOTHING`,
+        [account.email, account.name],
+      );
+    }
+    const u = await tx.query<{ id: string; privileged: boolean }>(
+      `SELECT u.id,
+              EXISTS (SELECT 1 FROM role_assignments r WHERE r.user_id = u.id AND r.revoked_at IS NULL
+                         AND (r.expires_at IS NULL OR r.expires_at > now()))
+           OR EXISTS (SELECT 1 FROM county_admin_assignments c WHERE c.user_id = u.id AND c.revoked_at IS NULL
+                         AND (c.expires_at IS NULL OR c.expires_at > now())) AS privileged
+         FROM users u WHERE u.email = $1 AND u.is_synthetic AND u.status = 'ACTIVE'`,
+      [account.email],
+    );
+    if (!u.length) {
+      throw new AppError("VALIDATION", "The demo nonprofit account is missing. Reset the local database with `npm run db:reset`, then `npm run db:seed`.");
+    }
+    // A preview must show what an ordinary member sees, never inherited administrator access.
+    if (u[0].privileged) throw new AppError("FORBIDDEN", `The demo ${target} account holds administrator roles. Revoke them first.`);
+    await writeAudit(tx, { actorUserId: admin.userId, action: "VIEW_AS_STARTED", subjectType: "user", subjectId: u[0].id, details: { target } });
+    return createSession(tx, u[0].id, admin.expiresAt);
+  });
+}
+
+/** Ends a demo session and records the return to the administrator's own account. */
+export async function endViewAs(driver: Driver, adminSessionToken: string, demoSessionToken: string): Promise<void> {
+  await runIn(driver, { kind: "system" }, async (tx) => {
+    const demo = await tx.query<{ user_id: string }>(
+      `UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL RETURNING user_id`,
+      [hashToken(demoSessionToken)],
+    );
+    const admin = await viewAsAdminSession(tx, adminSessionToken);
+    if (admin && demo.length) {
+      await writeAudit(tx, { actorUserId: admin.userId, action: "VIEW_AS_ENDED", subjectType: "user", subjectId: demo[0].user_id });
+    }
   });
 }
 

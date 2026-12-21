@@ -3,11 +3,12 @@ import Link from "next/link";
 import { Cormorant_Garamond, Inter } from "next/font/google";
 import "./globals.css";
 import { brandCss, getBrand } from "@/config/brand";
-import { getCurrentUser, isPrivileged } from "@/server/session";
+import { getCurrentUser, getViewAsAdmin, isPrivileged } from "@/server/session";
 import { privilegedMfaRequired } from "@/server/modules/organizations";
-import { signOutAction } from "./auth/actions";
+import { signOutAction, stopViewAsAction, viewAsAction } from "./auth/actions";
 import { BrandLogo, BrandMark } from "@/components/brand";
 import { MobileMenu } from "@/components/mobile-menu";
+import { ViewAsBar } from "@/components/view-as-bar";
 import { MessagingProvider } from "@/components/messaging/provider";
 import { MessagesLink } from "@/components/messaging/messages-link";
 import { ChatDock } from "@/components/messaging/chat-dock";
@@ -72,6 +73,7 @@ function MaybeMessaging({ enabled, me, children }: { enabled: boolean; me: { use
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
+  const viewAsAdmin = await getViewAsAdmin();
   const needsMfa = Boolean(user && isPrivileged(user) && !user.mfaEnrolled && privilegedMfaRequired());
   const isAdmin = user?.platformRoles.includes("PLATFORM_ADMIN") || user?.countyAdmin;
   const messaging = user ? await canUseMessaging(await getDriver(), user.id) : false;
@@ -94,6 +96,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <strong>Action needed:</strong> your role requires multi-factor authentication.{" "}
             <Link className="underline" href="/account/security?required=1">Set it up now</Link>
           </aside>
+        )}
+        {(viewAsAdmin || user?.platformRoles.includes("PLATFORM_ADMIN")) && (
+          <ViewAsBar
+            viewing={viewAsAdmin ? { name: user?.displayName ?? "a demo account", adminEmail: viewAsAdmin.email } : null}
+            viewAs={viewAsAction}
+            stop={stopViewAsAction}
+          />
         )}
         <header className="border-b-4 border-gold bg-brand text-white">
           {/* Full width, with the same side padding as the map search below, so the header spans edge to edge on wide screens. */}
