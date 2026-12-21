@@ -1,39 +1,94 @@
 # Crisis Compass
 
-*Crisis Compass (formerly HopeGrid; repository: ICS-LAS) is the Hiraeth Ventures resource logistics, nonprofit coordination and community assistance platform. The upgrade is delivered in phases: see [09-crisis-compass-upgrade-plan](docs/09-crisis-compass-upgrade-plan.md).*
+**Disaster-recovery resource logistics, nonprofit coordination, and community assistance platform by Hiraeth Ventures.**  
+*(Formerly HopeGrid · Repository: `ICS-LAS`)*
 
-Mobile-first map that shows **where disaster-recovery resources are staged, whether they are available, who runs them, how to reach them, and when that was last confirmed** — while keeping sensitive operational sites restricted.
+Crisis Compass is a mobile-first web platform and live map that shows where disaster-recovery resources are staged, whether they are currently available, who operates them, how to reach them, and when that information was last confirmed—while keeping sensitive operational sites restricted to authorized personnel.
 
-Not a CRM, case-management or emergency-dispatch system. The map shows resources (and, later, road conditions) only — never people or requests for help.
+> **What Crisis Compass is not:** Crisis Compass is **not** a CRM, case-management system, emergency-dispatch tool, or payment processor. The map tracks **resources** (and, in upcoming phases, road conditions)—never individual people or requests for help. In-kind donations are coordinated directly between givers and organizations with no money handled on the platform.
 
-## Crisis Compass upgrade
+---
 
-- ✅ **Phase 1 (foundation):** configurable Crisis Compass branding and theme (`src/config/brand.ts`, `BRAND_*` env vars), County Administrator role scoped to assigned counties, organization profiles with logo, website, social links and counties served, administrator approval/hide of public profiles, public profile pages at `/orgs/<id>`
-- ✅ **Events (disaster areas), stage 1:** executives create events made of counties (optionally narrowed to ZIPs) and move them DRAFT → ACTIVE → RECOVERY → CLOSED at `/admin/events`; the public browses `/events` and `/events/<slug>`, where each event lists the **help** (public resource sites) inside its area. Drafts are hidden at the database level; closed events stay public as an archive. Design: [events and projects](docs/superpowers/specs/2026-11-15-events-and-projects-design.md).
-- ✅ **Projects with people needs, stage 2:** approved organizations post local, need-based projects made of volunteer roles (shifts, slots, urgency) from their dashboard (`/dashboard/orgs/<id>/projects`); a county administrator or executive approves them at `/admin/projects`; the public searches `/projects` by text, ZIP + radius and county. Editing a published project sends it back for review. The exact address is private and never public. Shift times are entered and shown in Eastern Time. Volunteer sign-up, filled counts and goods needs come in later stages.
-- ✅ **Volunteer sign-up, stage 3:** the public signs up for a project role with no account. The spot is held for 24 hours and an emailed private link confirms or cancels it (opening the link only shows the sign-up; confirm and cancel are explicit button presses). Slots can never be overbooked, even under simultaneous sign-ups, and public pages show real spots left. The organization sees a roster (name, email, phone) and marks attendance; only the owning org's editors, the county's administrators and executives can see it. The exact address and volunteer instructions appear only to a confirmed volunteer. Real delivery of the confirmation email needs the email provider (see M4); until then it queues at `/dev/outbox`.
-- ✅ **Event–project links, stage 4:** a project's organization attaches it to an event whose area contains it (the project's county, or its ZIP when the event is narrowed to ZIPs) from the project editor; county administrators and executives can remove one that does not belong, and the organization cannot undo an administrator's removal. The event page now lists the real **Needs**: open projects with their volunteer roles and spots left, urgent ones first. A link is re-checked every time it is read, so a project that moves outside the area, goes back to review, is paused, or belongs to a suspended organization drops off immediately. Closed events show no Needs list. A project page shows which events it belongs to.
-- ✅ **Volunteer & donate hub:** one front door at `/volunteer` ("How do you want to help?") with a ZIP search and the shifts needed now, a guided donate chooser at `/volunteer/donate` (pick what you are giving, then a short form with it preselected), and a section sub-navigation with breadcrumbs. The shift list and shift pages moved under it (`/volunteer/projects`), and the old `/projects` links redirect permanently with the search kept. "Donate" means in-kind (supplies, equipment, space, skills); there is no payment handling. Design: [volunteer hub](docs/superpowers/specs/2026-11-15-volunteer-hub-design.md).
-- ✅ **Give to organizations:** a giver picks an organization working the disaster and sends it an in-kind offer, which that organization accepts, schedules, completes or declines from a new **Offers** tab (`/dashboard/orgs/<id>/offers`); the giver is emailed when it is accepted or declined. Organizations list the kinds of giving they accept and may publish a **"Give money" link** to their own donation page, shown only after an administrator approves it at `/admin/profiles` (any change sends it back for approval). Event pages gain a **Who's helping** section; organization and project pages gain the same actions. Administrators of the counties an organization serves can return an offer to central triage, which detaches it from the organization. The platform still handles no money. Migration `0017`. Design: [give to organizations](docs/superpowers/specs/2026-11-18-give-to-organizations-design.md).
-- 🚧 **Trading Post and messaging (backend done, no UI yet):** verified nonprofits list surplus resources and claim or trade for each other's (listing and proposal state machines enforced in the database; accepting a request opens a conversation). Organization-to-organization messaging, vendor-to-vendor (new `VENDOR` account type) and for trades, with unread counts, read receipts, typing and presence over Server-Sent Events, fanned out across instances with PostgreSQL LISTEN/NOTIFY. Migrations `0020`–`0022`. Design: [Trading Post and messaging](docs/superpowers/specs/2026-12-08-trading-post-and-messaging-design.md).
-- ⏳ **Next stages:** event-project **suggestions** (stage 5, geography proposes and a person confirms) and goods needs with pledges (stage 6); see the design's delivery stages in [the design doc](docs/superpowers/specs/2026-11-15-events-and-projects-design.md) and `docs/10-gap-analysis.md` for what remains.
+## Core Capabilities
 
-## Status of the original vertical slice
+### 1. Public Resource Map & Directory
+- **Live MapLibre Map:** Clustering, text search, category filters, "near me" geolocation, list view, and an accessible full map key (axe: 0 violations).
+- **Freshness & Trust Indicators:** Color-coded markers with icons and status text driven by admin-confirmed service types (supplies, water, food, shelter, healthcare, FEMA/disaster case management, etc.). Automatically flags stale data as **"Unconfirmed"** after each category's freshness interval.
+- **Public Contacts (`/contacts`):** Opt-in directory ("Black Book") of verified organizations searchable by name, description, service type, and ZIP code + radius—no sign-in required.
+- **Organization Profiles (`/orgs/<id>`):** Public pages featuring logos, websites, social links, counties served, accepted in-kind donations, and admin-approved external "Give money" links.
+- **Media Safety:** Supports one photo per staging location, automatically re-encoded with GPS/EXIF metadata stripped, restricted to the same visibility scope as the site itself.
 
-First vertical slice (Phases 0–2 + part of 3):
+### 2. Disaster Events & Project Coordination
+- **Disaster Events (`/events`, `/events/<slug>`):** Executives define disaster areas by county (optionally narrowed to specific ZIP codes) and manage their lifecycle: `DRAFT` → `ACTIVE` → `RECOVERY` → `CLOSED`. Drafts are hidden at the database level; closed events remain public as archives.
+- **Need-Based Projects (`/volunteer/projects`):** Approved organizations post local projects with volunteer roles, shifts (in Eastern Time), slot counts, and urgency levels. County Administrators or Executives review and approve submissions before publication; editing a published project automatically returns it for review. Exact site addresses remain private.
+- **Dynamic Event–Project Links:** Organizations attach projects to matching disaster events. Links are re-validated on every read so projects that move out of the area, pause, return to review, or belong to a suspended org drop off immediately. Administrators can detach misaligned projects without override.
 
-- ✅ One "For organizations" page with **Sign in** and **Register** tabs; email + password sign-in; registration (signed in at once, no email step) → platform-admin verification (SOP-001) → suspension/reinstatement (SOP-012)
-- ✅ Staging site and resource CRUD with four visibility levels, one-tap availability updates, corrections, append-only history and audit log
-- ✅ Visibility enforced in PostgreSQL (roles, RLS, public read-model views, triggers) and in services
-- ✅ Public MapLibre map with clustering, filters, text search, "near me", list view, stale-data banner, freshness ("Unconfirmed" after the category interval)
-- ✅ Account service types (supplies, water, food, shelter, FEMA/disaster case management, healthcare, …) — admin-confirmed at approval — drive marker colors, short codes and a filterable **map legend**
-- ✅ One photo per location (re-encoded, GPS/EXIF stripped), shown to exactly the people who can see the location
-- ✅ Public **Contacts** at `/contacts` (the spec's Black Book): approved organizations that opted in, searchable by name, description, type and ZIP code with a radius filter — no sign-in
-- ✅ Brand palette, status colors with icons + text, full map key (axe: 0 violations); brand now configurable (see above)
-- ✅ 343 automated tests (plus one real-PostgreSQL concurrency test that runs when DATABASE_URL is set) against real PostgreSQL 18 + PostGIS 3.6 (PGlite)
-- ⏳ Road reports, restricted (authorized-only) contacts, dashboards, notification worker, managed auth/MFA — see [milestones](docs/05-milestones-acceptance.md)
+### 3. Volunteer & Donate Hub (`/volunteer`)
+- **Unified Entry Point:** One front door featuring ZIP search, urgent open shifts, section sub-navigation, and breadcrumbs.
+- **Account-Free Volunteer Sign-Up:** Volunteers claim open role slots with no account required. Spots are held for 24 hours and confirmed or canceled via explicit actions on an emailed private link. Database-level locking prevents overbooking under concurrent traffic. Confirmed volunteers unlock exact addresses and instructions; owning organizations, County Administrators, and Executives access the roster and mark attendance.
+- **In-Kind Giving (`/volunteer/donate`):** Guided chooser for donating supplies, equipment, space, or skills directly to organizations working an event. Organizations manage incoming offers (accept, schedule, complete, decline) from `/dashboard/orgs/<id>/offers`, triggering email notifications to givers. County Administrators can return offers to central triage.
 
-**Not production-ready.** Authentication is a development adapter, no email leaves the machine, and the basemap is a free no-SLA provider. See [assumptions & risks](docs/01-assumptions-risks.md).
+### 4. Security, Roles & Visibility Enforcement
+- **Multi-Layer Enforcement:** Four visibility levels enforced directly in **PostgreSQL** (roles, Row-Level Security, public read-model views, and triggers) as well as in application services.
+- **Role Scoping:** Platform Executives, County Administrators (scoped strictly to assigned counties), Organization Editors, and a new `VENDOR` account type (for backend messaging/trading).
+- **Auditability:** Append-only history and audit logs for staging sites, resources, availability updates, and administrative actions.
+
+---
+
+## Project Status
+
+> **⚠️ Not Production-Ready:** Authentication currently uses a development adapter, email delivery is queued locally at `/dev/outbox` (no outbound email leaves the machine yet), and the basemap relies on a free no-SLA provider. See *Assumptions & Risks* for details.
+
+### Completed
+| Area | Summary |
+| :--- | :--- |
+| **Foundation (Phase 1)** | Configurable branding (`src/config/brand.ts`, `BRAND_*` env vars), County Administrator role, org profiles with admin hide/approve workflow (`/orgs/<id>`). |
+| **Original Vertical Slice** | Email/password auth adapter, SOP-001 verification, SOP-012 suspension/reinstatement, staging site & resource CRUD, RLS visibility, MapLibre map, photo EXIF stripping, `/contacts` directory. |
+| **Events (Stage 1)** | County/ZIP-scoped disaster events with `DRAFT → ACTIVE → RECOVERY → CLOSED` workflow at `/admin/events`. |
+| **Projects (Stage 2)** | Org-managed volunteer projects and shifts with admin approval at `/admin/projects` and public ZIP/radius search. |
+| **Volunteer Sign-Up (Stage 3)** | Account-free sign-ups, 24-hour holds, concurrency-safe slot counts, confirmation/cancel flow, org attendance rosters. |
+| **Event–Project Links (Stage 4)** | Area-validated links between projects and events; live Needs list on event pages; admin detach override. |
+| **Volunteer & Donate Hub** | Unified `/volunteer` hub, guided in-kind chooser (`/volunteer/donate`), permanent redirects from `/projects` → `/volunteer/projects`. |
+| **Give to Organizations** | Direct in-kind offers with `/dashboard/orgs/<id>/offers` workflow, admin-approved external donation links, event *Who's helping* section (*Migration 0017*). |
+
+### In Progress & Planned
+- 🚧 **Trading Post & Messaging (Backend Done, UI Pending):** Verified nonprofits can list, claim, and trade surplus resources with DB-enforced state machines. Includes org-to-org, vendor-to-vendor, and trade messaging with unread counts, read receipts, typing indicators, and presence via Server-Sent Events + PostgreSQL `LISTEN/NOTIFY` (*Migrations 0020–0022*).
+- ⏳ **Stage 5 — Event–Project Suggestions:** Geographic auto-proposals confirmed by a human reviewer.
+- ⏳ **Stage 6 — Goods Needs & Pledges:** Structured goods requests with public pledging.
+- ⏳ **Platform Hardening:** Road condition reports, restricted (authorized-only) contacts, operational dashboards, background notification worker, and managed auth/MFA (see Milestones / M4 email provider).
+
+---
+
+## Testing & Verification
+
+The repository includes **343 automated tests** running against real **PostgreSQL 18 + PostGIS 3.6 (PGlite)**, plus an additional real-PostgreSQL concurrency test that executes when `DATABASE_URL` is configured (verifying zero overbooking on simultaneous volunteer sign-ups).
+
+---
+
+## Key Routes
+
+| Route | Purpose |
+| :--- | :--- |
+| `/` | Public live resource map and list view |
+| `/events`, `/events/<slug>` | Active, recovery, and archived disaster events with local help & Needs |
+| `/volunteer` | Unified volunteer & in-kind donate hub |
+| `/volunteer/projects` | Searchable list of open volunteer projects & shifts *(redirects from `/projects`)* |
+| `/volunteer/donate` | Guided in-kind donation chooser |
+| `/contacts` | Public directory of opt-in verified organizations |
+| `/orgs/<id>` | Public organization profile and external giving links |
+| `/dashboard/orgs/<id>/projects` | Organization project and roster management |
+| `/dashboard/orgs/<id>/offers` | Incoming in-kind offer management |
+| `/admin/events`, `/admin/projects`, `/admin/profiles` | Executive & County Administrator moderation workflows |
+| `/dev/outbox` | Local email queue (development only) |
+
+---
+
+## Documentation Index
+
+- **Upgrade Plan:** `09-crisis-compass-upgrade-plan`
+- **Gap Analysis & Remaining Work:** `docs/10-gap-analysis.md`
+- **Design Docs:** Events & Projects · Volunteer Hub · Give to Organizations · Trading Post & Messaging
+- **Operations & Risk:** SOP-001 (Verification) · SOP-012 (Suspension/Reinstatement) · Milestones · Assumptions & Risks
 
 ## Quick start
 
