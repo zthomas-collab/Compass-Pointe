@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { STATUS_KEY } from "@/lib/domain";
 import type { ServiceType } from "@/server/modules/directory";
-import { BRAND_FOREST, CHARCOAL, STATUS_FILL } from "./map-shared";
+import { BRAND_NAVY, CHARCOAL, RESTRICTED, STATUS_FILL } from "./map-shared";
 import { StatusIcon } from "./status-icons";
 
 /**
@@ -16,11 +16,11 @@ export function MapLegend({ serviceTypes, selected, onToggle, onReset }: { servi
   return (
     <div
       className={`z-10 flex flex-col bg-surface text-xs md:static md:w-56 md:flex-none xl:w-64 md:rounded-none md:border-0 md:border-r md:border-line md:shadow-none ${
-        open ? "absolute inset-y-0 left-0 w-[17rem] max-w-[85%] border-r border-line shadow-lg" : "absolute left-2 top-2 rounded-lg border border-line shadow"
+        open ? "absolute inset-y-0 left-0 w-[17rem] max-w-[85%] border-r border-line shadow-md" : "absolute left-2 top-2 rounded-md border border-line"
       }`}
     >
-      <h2 className="m-0 border-line px-2 py-2 md:border-b">
-      <button type="button" className="flex w-full items-center justify-between gap-2 text-sm font-bold md:cursor-default" aria-expanded={open} aria-controls="map-key" onClick={() => setOpen((v) => !v)}>
+      <h2 className="m-0 border-line px-2 md:border-b">
+      <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 text-sm font-bold md:min-h-9 md:cursor-default" aria-expanded={open} aria-controls="map-key" onClick={() => setOpen((v) => !v)}>
         Map key{selected.length ? ` · ${selected.length} type${selected.length === 1 ? "" : "s"} shown` : ""}
         <span aria-hidden className="md:hidden">{open ? "▾" : "▸"}</span>
       </button>
@@ -47,7 +47,7 @@ export function MapLegend({ serviceTypes, selected, onToggle, onReset }: { servi
             return (
               <li key={t.code}>
                 <button type="button" aria-pressed={on} onClick={() => onToggle(t.code)}
-                  className={`flex min-h-8 w-full items-center gap-2 rounded px-1 text-left ${on ? "bg-mint-soft font-semibold ring-1 ring-brand" : "hover:bg-mint-soft"}`}>
+                  className={`flex min-h-11 w-full items-center gap-2 rounded px-1 text-left md:min-h-8 ${on ? "bg-mint-soft font-semibold ring-1 ring-brand" : "hover:bg-mint-soft"}`}>
                   <span aria-hidden className="inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white" style={{ background: t.color }}>{t.shortLabel}</span>
                   {t.label}
                 </button>
@@ -55,17 +55,17 @@ export function MapLegend({ serviceTypes, selected, onToggle, onReset }: { servi
             );
           })}
         </ul>
-        {selected.length > 0 && <button type="button" className="mt-1 text-brand underline" onClick={onReset}>Show all types</button>}
+        {selected.length > 0 && <button type="button" className="mt-1 min-h-11 text-brand underline md:min-h-0" onClick={onReset}>Show all types</button>}
 
         <h3 className="mt-3 font-bold text-ink">Other marks</h3>
         <ul className="mt-1 grid gap-1 text-ink">
           <li className="flex items-center gap-2">
-            <span aria-hidden className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white" style={{ background: BRAND_FOREST }}>5</span>
+            <span aria-hidden className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white" style={{ background: BRAND_NAVY }}>5</span>
             Group of 5 locations — tap or zoom in
           </li>
           <li className="flex items-center gap-2">
-            <span aria-hidden className="inline-block h-6 w-6 flex-none rounded-full" style={{ background: "#263238", boxShadow: `0 0 0 4px ${CHARCOAL}`, outline: "2px solid #fff" }} />
-            Thick dark outline: restricted location (signed-in, authorized users only)
+            <span aria-hidden className="inline-block h-6 w-6 flex-none rounded-full" style={{ background: "#475569", boxShadow: `0 0 0 4px ${RESTRICTED}`, outline: "2px solid #fff" }} />
+            Thick crimson outline: restricted location (signed-in, authorized users only)
           </li>
         </ul>
       </div>

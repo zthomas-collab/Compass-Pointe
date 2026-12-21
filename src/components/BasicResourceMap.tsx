@@ -45,10 +45,10 @@ export function BasicResourceMap({ bounds, sites, selectedId }: {
       height / 2 - (lat - (s + n) / 2) * scale,
     ];
 
-    ctx.fillStyle = "#dceaf2";
+    ctx.fillStyle = "#dbe4ee";
     ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = "#edf2e6";
-    ctx.strokeStyle = "#71867d";
+    ctx.fillStyle = "#f1f3f6";
+    ctx.strokeStyle = "#7b8696";
     ctx.lineWidth = 1;
     for (const { geometry } of boundaries.features) {
       const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
@@ -78,7 +78,7 @@ export function BasicResourceMap({ bounds, sites, selectedId }: {
 
   return (
     <figure className="absolute inset-0 flex flex-col bg-surface">
-      <canvas ref={canvas} width={900} height={540} role="img" aria-label="U.S. state boundaries and nearby resource locations" className="min-h-0 w-full flex-1 bg-[#dceaf2] object-contain" />
+      <canvas ref={canvas} width={900} height={540} role="img" aria-label="U.S. state boundaries and nearby resource locations" className="min-h-0 w-full flex-1 bg-[#dbe4ee] object-contain" />
       <figcaption className="p-2 text-xs text-muted">
         {failed ? "State boundaries could not load. Use search and the resource list."
           : boundaries ? "Basic map · U.S. Census Bureau / us-atlas. Search by ZIP or use the resource list for details."

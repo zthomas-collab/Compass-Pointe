@@ -3,19 +3,19 @@
 /*
  * Brand tokens. The --cc-* variables are the ONLY brand knobs: src/config/brand.ts validates
  * overrides (BRAND_COLOR_* env vars) and injects them in <head> after this sheet. The values below
- * are PLACEHOLDER defaults used when nothing is configured (final brand colors not yet supplied).
+ * mirror DEFAULT_COLORS there (civic navy/slate) and apply when nothing is configured.
  * The legacy names that follow are aliases so existing components keep working.
  * Contrast (WCAG AA): the interactive color is used for map graphics (needs 3:1) and --cc-link for
  * text; the accent is a background only (dark text on it).
  */
 :root {
-  --cc-primary: #41491d;
-  --cc-interactive: #6b7352;
-  --cc-link: #41491d;
-  --cc-soft: #e7ddbd;
-  --cc-accent: #b5a04d;
-  --cc-background: #f8f5ee;
-  --cc-text: #20231c;
+  --cc-primary: #1b3a5c;
+  --cc-interactive: #3d6290;
+  --cc-link: #1f4f86;
+  --cc-soft: #e8edf4;
+  --cc-accent: #e9b949;
+  --cc-background: #f4f6f9;
+  --cc-text: #16202e;
 
   --hope-forest: var(--cc-primary);        /* brand headers, navigation, primary identity */
   --community-blue: var(--cc-interactive); /* interactive map graphics, focus rings */
@@ -29,25 +29,28 @@
   --bg: var(--warm-ivory);
   --surface: var(--pure-white);
   --ink: var(--deep-charcoal);
-  --muted: #5b5f4f;            /* 5.9:1 on ivory */
-  --line: #dcd5bb;
+  --muted: #4a5565;            /* 7.0:1 on the page background, 7.6:1 on white */
+  --line: #d9dee6;             /* hairline card/section borders (decorative) */
+  --line-strong: #7b8696;      /* form control borders: >= 3:1 on white */
   --brand: var(--hope-forest);
   --brand-ink: var(--pure-white);
-  --mint-soft: color-mix(in srgb, var(--cc-soft) 35%, white);
+  --mint-soft: var(--cc-soft);
   --focus: var(--community-blue);
 
-  /* Resource status — semantic, never used for organization types */
-  --status-available-fg: #1b5e20;  --status-available-bg: #e3f4e6;  --status-available-solid: #2e7d32;
-  --status-limited-fg: #6b4300;    --status-limited-bg: #fdf1d6;    --status-limited-solid: #f0b84b;
-  --status-depleted-fg: #a61b1b;   --status-depleted-bg: #fde8e8;   --status-depleted-solid: #c62828;
-  --status-closed-fg: #37474f;     --status-closed-bg: #e6eaec;     --status-closed-solid: #b0bec5;
-  --status-unknown-fg: #455a64;    --status-unknown-bg: #f1f3f4;    --status-unknown-solid: #eceff1;
+  /* Resource status — semantic, never used for organization types. Solids match the map pin badges
+     (STATUS_FILL in src/components/map-shared.ts). Available = emerald, limited = amber,
+     depleted/closed/restricted = crimson, unknown/unconfirmed/stale = slate. fg on bg >= 6.7:1. */
+  --status-available-fg: #0e5a43;  --status-available-bg: #e5f3ed;  --status-available-solid: #17734f;  --status-available-line: #9fd0bb;
+  --status-limited-fg: #734600;    --status-limited-bg: #fcf1d8;    --status-limited-solid: #e0a526;    --status-limited-line: #e6c06a;
+  --status-depleted-fg: #9a1d2e;   --status-depleted-bg: #fbe8ea;   --status-depleted-solid: #b3283b;   --status-depleted-line: #e5a3ad;
+  --status-closed-fg: #7d2a37;     --status-closed-bg: #f5eaec;     --status-closed-solid: #8c4a55;     --status-closed-line: #d3aab1;
+  --status-unknown-fg: #465468;    --status-unknown-bg: #eef1f5;    --status-unknown-solid: #d5dbe3;    --status-unknown-line: #9aa5b5;
 
   /* Generic tones (org status, form feedback) */
   --ok: var(--status-available-fg);   --ok-bg: var(--status-available-bg);
   --warn: var(--status-limited-fg);   --warn-bg: var(--status-limited-bg);
   --bad: var(--status-depleted-fg);   --bad-bg: var(--status-depleted-bg);
-  --neutral-bg: var(--status-closed-bg);
+  --neutral-bg: var(--status-unknown-bg);
 }
 
 @theme inline {
@@ -56,6 +59,7 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
+  --color-soft: var(--cc-soft);
   --color-brand: var(--brand);
   --color-brand-ink: var(--brand-ink);
   --color-link: var(--link);
@@ -77,20 +81,20 @@
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-a { color: inherit; }
+@layer base { a { color: inherit; } } /* layered so text-* utilities on links win */
 h1, h2 { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.005em; }
 .text-brand { color: var(--link); } /* legacy class name: brand-coloured text links use the AA blue */
 
 .field { display: grid; gap: 0.25rem; }
 .field > span { font-size: 0.875rem; font-weight: 600; }
 .input {
-  width: 100%; border: 1px solid #b9b496; background: var(--surface); color: var(--ink);
-  border-radius: 0.5rem; padding: 0.6rem 0.75rem; font-size: 1rem; min-height: 44px;
+  width: 100%; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  border-radius: 0.375rem; padding: 0.5rem 0.75rem; font-size: 1rem; min-height: 44px;
 }
 .input:focus-visible { border-color: var(--community-blue); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 44px;
-  padding: 0.5rem 1rem; border-radius: 0.5rem; font-weight: 600; border: 2px solid transparent; cursor: pointer;
+  padding: 0.5rem 0.875rem; border-radius: 0.375rem; font-weight: 600; border: 2px solid transparent; cursor: pointer;
   text-decoration: none;
 }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -99,22 +103,27 @@ h1, h2 { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.005
 .btn-attention { background: var(--hope-gold); color: var(--deep-charcoal); }
 .btn-attention:hover { background: color-mix(in srgb, var(--cc-accent) 90%, black); }
 .btn-secondary { background: var(--surface); color: var(--link); border-color: var(--link); }
-.btn-secondary:hover { background: color-mix(in srgb, var(--cc-soft) 45%, white); }
+.btn-secondary:hover { background: var(--cc-soft); }
 .btn-danger { background: var(--surface); color: var(--bad); border-color: var(--bad); }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 0.75rem; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 0.5rem; }
 .badge { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.75rem; font-weight: 600; }
 .tone-ok { background: var(--ok-bg); color: var(--ok); }
 .tone-warn { background: var(--warn-bg); color: var(--warn); }
 .tone-bad { background: var(--bad-bg); color: var(--bad); }
-.tone-muted { background: var(--neutral-bg); color: var(--status-closed-fg); }
+.tone-muted { background: var(--neutral-bg); color: var(--status-unknown-fg); }
 .tone-brand { background: var(--mint-soft); color: var(--hope-forest); }
 
 /* Resource status badges: color + icon + text, always together */
 .status { display: inline-flex; align-items: center; gap: 0.3rem; border-radius: 999px; padding: 0.15rem 0.6rem 0.15rem 0.4rem; font-size: 0.75rem; font-weight: 700; border: 1px solid transparent; }
-.status-available { background: var(--status-available-bg); color: var(--status-available-fg); border-color: #a5d6a7; }
-.status-limited { background: var(--status-limited-bg); color: var(--status-limited-fg); border-color: #f0b84b; }
-.status-depleted { background: var(--status-depleted-bg); color: var(--status-depleted-fg); border-color: #ef9a9a; }
-.status-closed { background: var(--status-closed-bg); color: var(--status-closed-fg); border-color: #b0bec5; }
-.status-unknown, .status-unconfirmed { background: var(--status-unknown-bg); color: var(--status-unknown-fg); border-color: #90a4ae; border-style: dashed; }
+.status-available { background: var(--status-available-bg); color: var(--status-available-fg); border-color: var(--status-available-line); }
+.status-limited { background: var(--status-limited-bg); color: var(--status-limited-fg); border-color: var(--status-limited-line); }
+.status-depleted { background: var(--status-depleted-bg); color: var(--status-depleted-fg); border-color: var(--status-depleted-line); }
+.status-closed { background: var(--status-closed-bg); color: var(--status-closed-fg); border-color: var(--status-closed-line); }
+.status-unknown, .status-unconfirmed { background: var(--status-unknown-bg); color: var(--status-unknown-fg); border-color: var(--status-unknown-line); border-style: dashed; }
 
 .maplibregl-popup-content { background: var(--surface); color: var(--ink); }
+
+/* Map zoom buttons: 44px touch targets on phones and touch screens (MapLibre ships 29px). */
+@media (pointer: coarse), (max-width: 767px) {
+  .maplibregl-ctrl.maplibregl-ctrl-group button { width: 44px; height: 44px; } /* outranks maplibre-gl.css, which loads later */
+}

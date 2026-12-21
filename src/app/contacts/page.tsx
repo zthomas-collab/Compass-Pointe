@@ -44,14 +44,14 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const filtering = Boolean(form.q || form.service || form.zip);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6">
-      <h1 className="text-2xl font-bold">Contacts</h1>
+    <div className="mx-auto w-full max-w-4xl px-3 py-4 sm:px-4">
+      <h1 className="text-2xl sm:text-3xl">Contacts</h1>
       <p className="mt-1 text-muted">
         Organizations verified by platform administrators, and how to reach them. No sign-in needed. Each organization
         chooses whether to be listed and which contact details are public.
       </p>
 
-      <form method="get" role="search" className="card mt-4 grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_0.6fr_0.7fr_auto] lg:items-end">
+      <form method="get" role="search" className="card mt-3 grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_0.6fr_0.7fr_auto] lg:items-end">
         <label className="field">
           <span>Name, description or service</span>
           <input name="q" defaultValue={form.q} className="input" maxLength={80} placeholder="e.g. clinic, case management" />
@@ -86,30 +86,30 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
         </small>
       </form>
 
-      {error && <p role="alert" className="mt-4 rounded-md bg-bad-bg p-3 text-sm text-bad">{error}</p>}
+      {error && <p role="alert" className="mt-3 rounded-md bg-bad-bg p-3 text-sm text-bad">{error}</p>}
       {result?.zipResolution === "site_centroid" && (
-        <p className="mt-4 rounded-md bg-warn-bg p-3 text-sm text-warn">
+        <p className="mt-3 rounded-md bg-warn-bg p-3 text-sm text-warn">
           ZIP {result.zip} isn&apos;t in our ZIP reference data yet, so its center is estimated from listed locations. Distances are approximate.
         </p>
       )}
       {result?.zipResolution === "unknown" && (
-        <p className="mt-4 rounded-md bg-warn-bg p-3 text-sm text-warn">
+        <p className="mt-3 rounded-md bg-warn-bg p-3 text-sm text-warn">
           We couldn&apos;t locate ZIP {result.zip}, so the radius can&apos;t be applied. Showing organizations listed in exactly that ZIP.
         </p>
       )}
 
-      <p className="mt-4 text-sm text-muted" aria-live="polite">
+      <p className="mt-3 text-sm text-muted" aria-live="polite">
         {entries.length} organization{entries.length === 1 ? "" : "s"}
         {result?.zip && result.zipResolution !== "unknown" ? ` within ${result.radiusMiles} miles of ${result.zip}` : ""}
         {result?.zip && result.zipResolution === "unknown" ? ` in ${result.zip}` : ""}
         {form.q ? ` matching “${form.q}”` : ""}
       </p>
 
-      <ul className="mt-2 grid gap-3">
+      <ul className="mt-2 grid gap-2">
         {entries.map((e) => {
           const primary = { label: e.serviceLabel, shortLabel: e.serviceShort, color: e.serviceColor };
           return (
-            <li key={e.id} className="card p-4">
+            <li key={e.id} className="card p-3">
               <div className="flex flex-wrap items-start gap-3">
                 <ServiceSwatch type={primary} />
                 <div className="min-w-0 flex-1">
@@ -130,7 +130,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                 {e.additionalServiceTypes.map((c) => typeOf(c) && <ServiceBadge key={c} type={typeOf(c)!} />)}
               </div>
               {e.description && <p className="mt-2 text-sm">{e.description}</p>}
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-2 flex flex-wrap gap-2">
                 {e.publicPhone && <a className="btn btn-primary" href={telHref(e.publicPhone)}>Call {e.publicPhone}</a>}
                 {e.publicEmail && <a className="btn btn-secondary" href={`mailto:${e.publicEmail}`}>Email</a>}
                 {e.website && (
@@ -138,7 +138,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                 )}
                 {!e.publicPhone && !e.publicEmail && !e.website && <span className="text-sm text-muted">No public contact details provided.</span>}
               </div>
-              <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted">
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
                 <span>{e.publicSiteCount} public location{e.publicSiteCount === 1 ? "" : "s"} on the map</span>
                 {e.publicPostalCode && <span>Office ZIP {e.publicPostalCode}</span>}
                 <Timestamp value={e.approvedAt} prefix="Verified" />
@@ -153,7 +153,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
           </li>
         )}
       </ul>
-      <p className="mt-6 text-xs text-muted">
+      <p className="mt-4 text-xs text-muted">
         Listings are provided by the organizations. The platform operator verifies that each organization exists but does not
         guarantee services. In an emergency, call 911.
       </p>
