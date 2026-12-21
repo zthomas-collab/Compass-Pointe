@@ -3,9 +3,9 @@ import Link from "next/link";
 import { Cormorant_Garamond, Inter } from "next/font/google";
 import "./globals.css";
 import { brandCss, getBrand } from "@/config/brand";
-import { getCurrentUser, isPrivileged } from "@/server/session";
+import { getCurrentUser, getViewAsAdmin, isPrivileged } from "@/server/session";
 import { privilegedMfaRequired } from "@/server/modules/organizations";
-import { signOutAction } from "./auth/actions";
+import { signOutAction, stopViewAsAction, viewAsAction } from "./auth/actions";
 import { BrandLogo, BrandMark } from "@/components/brand";
 import { MobileMenu } from "@/components/mobile-menu";
 import { MessagingProvider } from "@/components/messaging/provider";
@@ -72,6 +72,7 @@ function MaybeMessaging({ enabled, me, children }: { enabled: boolean; me: { use
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
+  const viewAsAdmin = await getViewAsAdmin();
   const needsMfa = Boolean(user && isPrivileged(user) && !user.mfaEnrolled && privilegedMfaRequired());
   const isAdmin = user?.platformRoles.includes("PLATFORM_ADMIN") || user?.countyAdmin;
   const messaging = user ? await canUseMessaging(await getDriver(), user.id) : false;
@@ -93,6 +94,28 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <aside aria-label="Security notice" className="bg-warn-bg px-4 py-1.5 text-center text-sm text-warn">
             <strong>Action needed:</strong> your role requires multi-factor authentication.{" "}
             <Link className="underline" href="/account/security?required=1">Set it up now</Link>
+          </aside>
+        )}
+        {(viewAsAdmin || user?.platformRoles.includes("PLATFORM_ADMIN")) && (
+          <aside aria-label="View as" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-neutral-bg px-4 py-1.5 text-sm">
+            <span>
+              {viewAsAdmin ? (
+                <>Viewing as <strong>{user?.displayName ?? "a demo account"}</strong> (you are {viewAsAdmin.email}).</>
+              ) : (
+                <strong>View the site as:</strong>
+              )}
+            </span>
+            {(["citizen", "nonprofit"] as const).map((target) => (
+              <form key={target} action={viewAsAction}>
+                <input type="hidden" name="target" value={target} />
+                <button className="font-semibold text-brand underline">{target === "citizen" ? "Citizen" : "Nonprofit"}</button>
+              </form>
+            ))}
+            {viewAsAdmin && (
+              <form action={stopViewAsAction}>
+                <button className="font-semibold text-brand underline">Back to my account</button>
+              </form>
+            )}
           </aside>
         )}
         <header className="border-b-4 border-gold bg-brand text-white">

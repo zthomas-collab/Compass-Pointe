@@ -287,6 +287,43 @@ export async function registerPublicAccount(driver: Driver, raw: unknown): Promi
   });
 }
 
+/**
+ * "View as": a platform administrator opens a session as one of the synthetic demo accounts, to see the site the way a
+ * member of the public or a nonprofit does. Only synthetic accounts can be entered, and every switch is audited.
+ */
+export const VIEW_AS_ACCOUNTS = {
+  citizen: { email: "citizen.demo@example.invalid", name: "[SYNTHETIC] Demo Citizen" },
+  nonprofit: { email: "pantry.editor@example.invalid", name: "[SYNTHETIC] Pantry Editor" },
+} as const;
+export type ViewAs = keyof typeof VIEW_AS_ACCOUNTS;
+
+export async function startViewAs(driver: Driver, adminUserId: string, target: ViewAs): Promise<string> {
+  const account = VIEW_AS_ACCOUNTS[target];
+  return runIn(driver, { kind: "system" }, async (tx) => {
+    const admin = await tx.query(
+      `SELECT 1 FROM role_assignments WHERE user_id = $1 AND role = 'PLATFORM_ADMIN' AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > now())`,
+      [adminUserId],
+    );
+    if (!admin.length) throw new AppError("FORBIDDEN", "Only platform administrators can switch views.");
+    // The demo citizen has no organization, so it is created on first use. The nonprofit account comes from the seed.
+    if (target === "citizen") {
+      await tx.query(
+        `INSERT INTO users (email, display_name, email_verified_at, is_synthetic) VALUES ($1, $2, now(), true)
+         ON CONFLICT (email) DO NOTHING`,
+        [account.email, account.name],
+      );
+    }
+    const u = await tx.query<{ id: string }>(
+      `SELECT id FROM users WHERE email = $1 AND is_synthetic AND status = 'ACTIVE'`,
+      [account.email],
+    );
+    if (!u.length) throw new AppError("VALIDATION", "The demo nonprofit account is missing. Run `npm run db:seed` first.");
+    await writeAudit(tx, { actorUserId: adminUserId, action: "VIEW_AS_STARTED", subjectType: "user", subjectId: u[0].id, details: { target } });
+    return createSession(tx, u[0].id);
+  });
+}
+
 export type SessionUser = {
   id: string;
   email: string;

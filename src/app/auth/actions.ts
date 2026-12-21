@@ -3,9 +3,19 @@
 import { redirect } from "next/navigation";
 import { actionErrorState } from "@/server/action-state";
 import { getDriver } from "@/server/db";
-import { assertAuthAllowed, registerOrganization, resolveSession, revokeSession, signInWithPassword } from "@/server/modules/identity";
+import { assertAuthAllowed, registerOrganization, resolveSession, revokeSession, signInWithPassword, startViewAs } from "@/server/modules/identity";
 import { rateLimit } from "@/server/rate-limit";
-import { clearSessionCookie, clientKey, getSessionToken, postSignInPath, setSessionCookie } from "@/server/session";
+import {
+  clearSessionCookie,
+  clientKey,
+  getCurrentUser,
+  getSessionToken,
+  getViewAsAdmin,
+  getViewAsReturnToken,
+  postSignInPath,
+  setSessionCookie,
+  setViewAsReturnToken,
+} from "@/server/session";
 
 export type { FormState } from "@/server/action-state";
 import type { FormState } from "@/server/action-state";
@@ -71,9 +81,41 @@ export async function signInAction(_prev: AuthFormState, form: FormData): Promis
   redirect(target);
 }
 
+/** Platform administrators only: switch this browser to a synthetic citizen or nonprofit account. */
+export async function viewAsAction(form: FormData): Promise<void> {
+  const target = form.get("target");
+  if (target !== "citizen" && target !== "nonprofit") return;
+  // Already viewing as someone: act as the administrator behind it, and close the demo session being left.
+  const returnToken = await getViewAsReturnToken();
+  const admin = returnToken ? await getViewAsAdmin() : await getCurrentUser();
+  if (!admin) redirect("/signin");
+  const adminToken = returnToken ?? (await getSessionToken())!;
+  const demoToken = await startViewAs(await getDriver(), admin.id, target);
+  if (returnToken) {
+    const leaving = await getSessionToken();
+    if (leaving) await revokeSession(await getDriver(), leaving);
+  }
+  await setViewAsReturnToken(adminToken);
+  await setSessionCookie(demoToken);
+  redirect(target === "citizen" ? "/" : "/dashboard");
+}
+
+export async function stopViewAsAction(): Promise<void> {
+  const returnToken = await getViewAsReturnToken();
+  const demo = await getSessionToken();
+  if (demo && returnToken) await revokeSession(await getDriver(), demo);
+  await setViewAsReturnToken(null);
+  if (returnToken) await setSessionCookie(returnToken);
+  redirect("/dashboard");
+}
+
 export async function signOutAction(): Promise<void> {
-  const token = await getSessionToken();
-  if (token) await revokeSession(await getDriver(), token);
+  const driver = await getDriver();
+  // Viewing as a demo account: end the administrator's own session too.
+  for (const token of [await getSessionToken(), await getViewAsReturnToken()]) {
+    if (token) await revokeSession(driver, token);
+  }
   await clearSessionCookie();
+  await setViewAsReturnToken(null);
   redirect("/");
 }

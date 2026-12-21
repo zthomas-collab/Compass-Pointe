@@ -56,6 +56,31 @@ export async function clearSessionCookie(): Promise<void> {
   (await cookies()).delete(SESSION_COOKIE);
 }
 
+/** While an administrator is viewing as a demo account, their own session token waits here. */
+export const VIEW_AS_RETURN_COOKIE = process.env.NODE_ENV === "production" ? "__Host-ics_view_as_return" : "ics_view_as_return";
+
+export async function getViewAsReturnToken(): Promise<string | undefined> {
+  return (await cookies()).get(VIEW_AS_RETURN_COOKIE)?.value;
+}
+
+export async function setViewAsReturnToken(token: string | null): Promise<void> {
+  const jar = await cookies();
+  if (!token) return void jar.delete(VIEW_AS_RETURN_COOKIE);
+  jar.set(VIEW_AS_RETURN_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_TTL_HOURS * 3600,
+  });
+}
+
+/** The administrator behind a "view as" session, or null when not viewing as anyone. */
+export async function getViewAsAdmin(): Promise<SessionUser | null> {
+  const token = await getViewAsReturnToken();
+  return token ? resolveSession(await getDriver(), token) : null;
+}
+
 /** Client IP for rate limiting only (never logged raw). Trusts the first X-Forwarded-For hop set by our proxy. */
 export async function clientKey(): Promise<string> {
   const h = await headers();
