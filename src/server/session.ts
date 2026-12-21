@@ -42,8 +42,14 @@ export async function requireUser(): Promise<SessionUser> {
   return user;
 }
 
+/**
+ * Every new session also drops any stored "view as" return session, so a different person signing in or registering
+ * in this browser can never be handed an administrator's session. viewAsAction sets the return cookie afterwards.
+ */
 export async function setSessionCookie(token: string): Promise<void> {
-  (await cookies()).set(SESSION_COOKIE, token, {
+  const jar = await cookies();
+  jar.delete(VIEW_AS_RETURN_COOKIE);
+  jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

@@ -8,6 +8,7 @@ import { privilegedMfaRequired } from "@/server/modules/organizations";
 import { signOutAction, stopViewAsAction, viewAsAction } from "./auth/actions";
 import { BrandLogo, BrandMark } from "@/components/brand";
 import { MobileMenu } from "@/components/mobile-menu";
+import { ViewAsBar } from "@/components/view-as-bar";
 import { MessagingProvider } from "@/components/messaging/provider";
 import { MessagesLink } from "@/components/messaging/messages-link";
 import { ChatDock } from "@/components/messaging/chat-dock";
@@ -97,26 +98,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </aside>
         )}
         {(viewAsAdmin || user?.platformRoles.includes("PLATFORM_ADMIN")) && (
-          <aside aria-label="View as" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-neutral-bg px-4 py-1.5 text-sm">
-            <span>
-              {viewAsAdmin ? (
-                <>Viewing as <strong>{user?.displayName ?? "a demo account"}</strong> (you are {viewAsAdmin.email}).</>
-              ) : (
-                <strong>View the site as:</strong>
-              )}
-            </span>
-            {(["citizen", "nonprofit"] as const).map((target) => (
-              <form key={target} action={viewAsAction}>
-                <input type="hidden" name="target" value={target} />
-                <button className="font-semibold text-brand underline">{target === "citizen" ? "Citizen" : "Nonprofit"}</button>
-              </form>
-            ))}
-            {viewAsAdmin && (
-              <form action={stopViewAsAction}>
-                <button className="font-semibold text-brand underline">Back to my account</button>
-              </form>
-            )}
-          </aside>
+          <ViewAsBar
+            viewing={viewAsAdmin ? { name: user?.displayName ?? "a demo account", adminEmail: viewAsAdmin.email } : null}
+            viewAs={viewAsAction}
+            stop={stopViewAsAction}
+          />
         )}
         <header className="border-b-4 border-gold bg-brand text-white">
           {/* Full width, with the same side padding as the map search below, so the header spans edge to edge on wide screens. */}
