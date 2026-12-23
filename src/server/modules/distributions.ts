@@ -71,16 +71,18 @@ function wantedUnits(c: Cart): Map<string, number> {
   return wanted;
 }
 
-/** The checkout already recorded under this reference, if any. A different cart or person under it is a conflict. */
+/** The checkout already recorded under this reference, if any. A different checkout or person under it is a conflict. */
 async function findRecorded(tx: Tx, userId: string, orgId: string, c: Cart): Promise<string | null> {
   const before = await tx.query<{ id: string; mine: boolean; item_id: string; units: number }>(
-    `SELECT d.id, d.recorded_by = $3 AND d.site_id = $4 AS mine, l.item_id, -sum(t.quantity)::int AS units
+    `SELECT d.id, d.recorded_by = $3 AND d.site_id = $4 AND d.event_id IS NOT DISTINCT FROM $5::uuid
+              AND d.household_size IS NOT DISTINCT FROM $6::smallint AND d.household_zip IS NOT DISTINCT FROM $7::text AS mine, l.item_id, -sum(t.quantity)::int AS units
        FROM distributions d JOIN inventory_transactions t ON t.distribution_id = d.id JOIN inventory_lots l ON l.id = t.lot_id
-      WHERE d.org_id = $1 AND d.client_ref = $2 GROUP BY d.id, l.item_id`, [orgId, c.clientRef, userId, c.siteId]);
+      WHERE d.org_id = $1 AND d.client_ref = $2 GROUP BY d.id, l.item_id`,
+    [orgId, c.clientRef, userId, c.siteId, c.eventId, c.household.size, c.household.zip]);
   if (!before.length) return null;
   const wanted = wantedUnits(c);
   if (!before[0].mine || before.length !== wanted.size || before.some((b) => wanted.get(b.item_id) !== b.units)) {
-    throw new AppError("CONFLICT", "This checkout was already recorded with different items. Check recent distributions before trying again.");
+    throw new AppError("CONFLICT", "This checkout was already recorded with different details. Check recent distributions before trying again.");
   }
   return before[0].id;
 }
@@ -209,6 +211,19 @@ async function syncOne(driver: Driver, userId: string, orgId: string, raw: unkno
       return await runIn(driver, { kind: "system" }, async (tx) => {
         await assertInventory(tx, userId, orgId, "COUNTER");
         if (await findRecorded(tx, userId, orgId, c)) return { status: "ALREADY_RECORDED" as const };
+        const payload = JSON.stringify(holdPayload.parse({ eventId: c.eventId, household: c.household, lines: c.lines }));
+        // Once a manager has it, that decision stands, whatever time a later copy claims.
+        const before = (await tx.query<{ payload: unknown; same: boolean }>(
+          `SELECT payload, recorded_by = $3 AND site_id = $4 AS same FROM offline_checkout_holds WHERE org_id = $1 AND client_ref = $2`,
+          [orgId, c.clientRef, userId, c.siteId]))[0];
+        if (before) {
+          if (before.same && JSON.stringify(holdPayload.parse(before.payload)) === payload) return { status: "HELD" as const };
+          throw new AppError("CONFLICT", "A different checkout was already sent under this reference.");
+        }
+        // It may have closed since, but it must have been open once.
+        if (c.eventId && !(await tx.query(`SELECT 1 FROM events WHERE id = $1 AND status <> 'DRAFT'`, [c.eventId])).length) {
+          throw new AppError("VALIDATION", "The disaster in this checkout was never open.");
+        }
         const items = [...wantedUnits(c).keys()];
         const known = await tx.query(`SELECT 1 FROM inventory_items WHERE org_id = $1 AND id = ANY ($2::uuid[])`, [orgId, items]);
         if (known.length !== items.length) throw new AppError("VALIDATION", "An item in this checkout isn't in your inventory.");
@@ -216,7 +231,7 @@ async function syncOne(driver: Driver, userId: string, orgId: string, raw: unkno
         const held = await tx.query<{ id: string }>(
           `INSERT INTO offline_checkout_holds (org_id, site_id, client_ref, payload, occurred_at, recorded_by) VALUES ($1, $2, $3, $4::jsonb, $5, $6)
            ON CONFLICT (org_id, client_ref) DO NOTHING RETURNING id`,
-          [orgId, c.siteId, c.clientRef, JSON.stringify(holdPayload.parse({ eventId: c.eventId, household: c.household, lines: c.lines })), at, userId]);
+          [orgId, c.siteId, c.clientRef, payload, at, userId]);
         if (held.length) {
           await writeAudit(tx, { actorUserId: userId, actorOrgId: orgId, action: "OFFLINE_CHECKOUT_HELD", subjectType: "offline_checkout", subjectId: held[0].id });
         }

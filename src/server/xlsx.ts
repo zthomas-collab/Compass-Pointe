@@ -1,5 +1,6 @@
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
+import type { SheetRow } from "@/lib/csv";
 import { AppError } from "./errors";
 
 /**
@@ -14,6 +15,8 @@ const MAX_PART_BYTES = 30 * 1024 * 1024;
 const MAX_COLUMNS = 100;
 /** Far above what an import accepts, so its own message about too many rows is the one people see. */
 const MAX_ROWS = 20_000;
+/** The last row Excel has. */
+const MAX_SHEET_ROW = 1_048_576;
 /** Longer than any field an import takes, so a cut value is still flagged as too long. */
 const MAX_CELL = 500;
 
@@ -24,7 +27,7 @@ export const isZip = (b: Buffer) => b.length > 3 && b.readUInt32LE(0) === 0x0403
 /** The container of old .xls files and of password-protected workbooks. */
 export const isOldOffice = (b: Buffer) => b.length > 7 && b.readUInt32BE(0) === 0xd0cf11e0;
 
-export function readXlsx(bytes: Buffer): string[][] {
+export function readXlsx(bytes: Buffer): SheetRow[] {
   try {
     return readWorkbook(unzip(bytes));
   } catch (err) {
@@ -120,7 +123,7 @@ function readRels(part: Part, of: string): Rel[] {
   return rels;
 }
 
-function readWorkbook(part: Part): string[][] {
+function readWorkbook(part: Part): SheetRow[] {
   const main = readRels(part, "").find((r) => r.type === "officeDocument")?.target ?? "xl/workbook.xml";
   const workbook = part(main);
   if (!workbook) throw unreadable(DAMAGED);
@@ -202,9 +205,10 @@ function columnOf(ref: string | undefined): number | null {
   return letters ? [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1 : null;
 }
 
-function readSheet(xml: string, strings: string[], formats: Format[], from1904: boolean): string[][] {
-  const rows: string[][] = [];
+function readSheet(xml: string, strings: string[], formats: Format[], from1904: boolean): SheetRow[] {
+  const rows: SheetRow[] = [];
   let row: string[] = [];
+  let at = 0;
   let column = -1;
   let type = "n";
   let format: Format = { kind: "plain" };
@@ -213,7 +217,12 @@ function readSheet(xml: string, strings: string[], formats: Format[], from1904: 
   let phonetic = false;
   walk(xml, {
     open(name, attr) {
-      if (name === "row") { row = []; column = -1; }
+      if (name === "row") {
+        row = [];
+        column = -1;
+        // The row's own number, because Excel leaves blank rows out. Never backwards, so each number is used once.
+        at = Math.max(at + 1, Math.min(Number(attr("r")) || 0, MAX_SHEET_ROW));
+      }
       else if (name === "c") {
         column = columnOf(attr("r")) ?? column + 1;
         type = attr("t") ?? "n";
@@ -232,7 +241,7 @@ function readSheet(xml: string, strings: string[], formats: Format[], from1904: 
           : type === "d" ? value.slice(0, 10)
           : type === "n" ? numberText(value, format, from1904)
           : cellText(value); // inline text, a formula's text, or an error such as #N/A
-      } else if (name === "row" && rows.length < MAX_ROWS && row.some((c) => c?.trim())) rows.push(Array.from(row, (c) => c ?? ""));
+      } else if (name === "row" && rows.length < MAX_ROWS && row.some((c) => c?.trim())) rows.push({ row: at, cells: Array.from(row, (c) => c ?? "") });
     },
   });
   return rows;

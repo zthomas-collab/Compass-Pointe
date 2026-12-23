@@ -93,6 +93,24 @@ describe("sending a queue", () => {
   });
 });
 
+it("refuses a different checkout under a used reference, and a disaster that was never open", async () => {
+  const id = await stocked(9);
+  const [now, late] = [made([[id, 1]]), made([[id, 1]], { occurredAt: hoursAgo(90) })];
+  expect(await statuses([now, late])).toEqual(["RECORDED", "HELD"]);
+  const household = { size: 4, zip: "28801" };
+  expect(await statuses([{ ...now, household }, { ...late, household }])).toEqual(["REFUSED", "REFUSED"]);
+  expect((await send([late], counter2))[0].status).toBe("REFUSED");
+  const event = async (status: string) => (await sys<{ id: string }>(
+    `INSERT INTO events (name, slug, hazard_type, status, starts_on, closed_on) VALUES ('Storm', $1, 'FLOOD', $2, '2026-01-01', CASE WHEN $2 = 'CLOSED' THEN date '2026-02-01' END) RETURNING id`,
+    [`storm-${randomUUID()}`, status]))[0].id;
+  const [draft, closed] = [await event("DRAFT"), await event("CLOSED")];
+  expect(await statuses([
+    made([[id, 1]], { eventId: draft }), made([[id, 1]], { eventId: randomUUID(), occurredAt: hoursAgo(90) }), made([[id, 1]], { eventId: closed }),
+  ])).toEqual(["REFUSED", "REFUSED", "RECORDED"]);
+  const [h] = (await listReview(db, manager, orgA)).held;
+  await decideHeld(db, manager, orgA, h.id, "decline", "Test only");
+});
+
 describe("stock that ran short", () => {
   it("is recorded in full, listed for a manager, and leaves a balance the ledger agrees with", async () => {
     const [id, none] = [await stocked(3), await stocked(0)];
@@ -100,6 +118,9 @@ describe("stock that ran short", () => {
     expect(await statuses([c])).toEqual(["RECORDED"]);
     expect([await onHand(id), await ledger(id), await onHand(none), await ledger(none)]).toEqual([0, 0, 0, 0]);
     const { id: distributionId } = await saved(c.clientRef);
+    const handedOut = await sys<{ item_id: string; n: number }>(
+      `SELECT l.item_id, -sum(t.quantity)::int AS n FROM inventory_transactions t JOIN inventory_lots l ON l.id = t.lot_id WHERE t.distribution_id = $1 GROUP BY 1`, [distributionId]);
+    expect(new Map(handedOut.map((h) => [h.item_id, h.n]))).toEqual(new Map([[id, 5], [none, 2]]));
     const mine = (await listReview(db, manager, orgA)).shortfalls.filter((s) => s.distributionId === distributionId);
     expect(new Map(mine.map((s) => [s.itemId, s.units]))).toEqual(new Map([[id, 2], [none, 2]]));
     await markShortfallChecked(db, manager, orgA, distributionId, id);
@@ -147,7 +168,7 @@ describe("more than 72 hours late", () => {
     const [h] = (await listReview(db, manager, orgA)).held;
     expect(await code(decideHeld(db, manager, orgA, h.id, "decline", ""))).toBe("VALIDATION");
     await decideHeld(db, manager, orgA, h.id, "decline", "Counted by hand already");
-    expect(await statuses([c])).toEqual(["HELD"]);
+    expect(await statuses([c, { ...c, occurredAt: hoursAgo(1) }])).toEqual(["HELD", "HELD"]);
     expect((await listReview(db, manager, orgA)).held).toHaveLength(0);
     expect(await onHand(id)).toBe(5);
   });

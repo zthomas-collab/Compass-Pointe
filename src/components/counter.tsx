@@ -96,7 +96,8 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
   const refused = mine.filter((c) => c.refused);
   const items = useMemo(() => {
     const gone = new Map<string, number>();
-    for (const c of queue) if (c.body.siteId === siteId && !c.refused) for (const l of c.body.lines) gone.set(l.itemId, (gone.get(l.itemId) ?? 0) + l.units);
+    // Refused ones too: those goods have left, though the server's count doesn't know it.
+    for (const c of queue) if (c.body.siteId === siteId) for (const l of c.body.lines) gone.set(l.itemId, (gone.get(l.itemId) ?? 0) + l.units);
     return gone.size ? catalog.map((i) => ({ ...i, onHand: Math.max(0, i.onHand - (gone.get(i.id) ?? 0)) })) : catalog;
   }, [catalog, queue, siteId]);
   const canUndo = last && (last.id || waiting.some((c) => c.body.clientRef === last.ref && !c.tried));
@@ -279,8 +280,8 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
   async function undo() {
     if (!last || busy) return;
     if (last.ref) {
-      const back = takeBack(localStorage, last.ref);
       setLast(null);
+      const back = await takeBack(localStorage, last.ref);
       return setNotice(back ? { tone: "ok", text: `Undone: ${last.units} put back.` } : { tone: "warn", text: "This checkout was just sent. Undo it on the Checkouts page." });
     }
     setBusy(true);
@@ -330,7 +331,7 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
                   <strong>{whenText(c.body.occurredAt)}</strong>: {c.body.lines.map((l) => `${l.units} ${byId.get(l.itemId)?.name ?? "of an unknown item"}`).join(", ")}
                   <p className="text-bad">{c.refused}</p>
                 </div>
-                <button type="button" className="btn btn-danger" onClick={() => { if (window.confirm("Remove this checkout from the device? It was not recorded.")) dropQueued(localStorage, c.body.clientRef); }}>Remove</button>
+                <button type="button" className="btn btn-danger" onClick={() => { if (window.confirm("Remove this checkout from the device? It was not recorded, so the count here goes back up until a manager corrects it.")) dropQueued(localStorage, c.body.clientRef); }}>Remove</button>
               </li>
             ))}
           </ul>

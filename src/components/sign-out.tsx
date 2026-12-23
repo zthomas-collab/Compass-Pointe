@@ -28,6 +28,8 @@ export function SignOutForm({ action, userId, className, children }: {
 export function ForgetCounter() {
   useEffect(() => {
     if ("caches" in window) void caches.delete(COUNTER_CACHE).catch(() => {});
+    // The worker may still be storing the page: it has to drop that too.
+    void navigator.serviceWorker?.getRegistration("/dashboard/").then((r) => r?.active?.postMessage({ type: "forget" })).catch(() => {});
   }, []);
   return null;
 }

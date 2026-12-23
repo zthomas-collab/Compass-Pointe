@@ -27,12 +27,32 @@ export type QueuedCheckout = {
 };
 type Store = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 
-/** The raw queue as one string: changes exactly when the queue does. */
+/** Storage can be damaged or edited. An entry the counter can't use is left where it is and ignored. */
+function isEntry(text: string | null): text is string {
+  try {
+    const q = JSON.parse(text ?? "null") as Partial<QueuedCheckout> | null;
+    const b = q?.body;
+    return typeof q?.userId === "string" && typeof q.orgId === "string" && typeof b?.clientRef === "string" && typeof b.siteId === "string"
+      && typeof b.occurredAt === "string" && !Number.isNaN(Date.parse(b.occurredAt)) && Array.isArray(b.lines)
+      && b.lines.every((l) => typeof l?.itemId === "string" && Number.isInteger(l.units));
+  } catch {
+    return false;
+  }
+}
+
+/** One tab at a time, so a checkout is never both sent and taken back. */
+function exclusive<T>(fn: () => T): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  return locks ? locks.request(QUEUE_EVENT, async () => fn()) as Promise<T> : Promise.resolve(fn());
+}
+
+/** The usable queue as one string: changes exactly when the queue does. */
 export function queueSnapshot(store: Store): string {
   const found: string[] = [];
   for (let i = 0; i < store.length; i++) {
     const key = store.key(i);
-    if (key?.startsWith(PREFIX)) found.push(store.getItem(key) ?? "null");
+    const text = key?.startsWith(PREFIX) ? store.getItem(key) : null;
+    if (isEntry(text)) found.push(text);
   }
   return `[${found.sort().join(",")}]`;
 }
@@ -44,7 +64,7 @@ export function readQueue(store: Store): QueuedCheckout[] {
 
 export function parseQueue(snapshot: string): QueuedCheckout[] {
   try {
-    return (JSON.parse(snapshot) as QueuedCheckout[]).filter((q) => q?.body?.clientRef)
+    return (JSON.parse(snapshot) as QueuedCheckout[])
       .sort((a, b) => a.body.occurredAt.localeCompare(b.body.occurredAt));
   } catch {
     return [];
@@ -73,11 +93,13 @@ export function dropQueued(store: Store, clientRef: string): void {
 }
 
 /** Takes back a checkout that was certainly never sent. False when it is too late to be sure. */
-export function takeBack(store: Store, clientRef: string): boolean {
-  const entry = readQueue(store).find((q) => q.body.clientRef === clientRef);
-  if (!entry || entry.tried) return false;
-  dropQueued(store, clientRef);
-  return true;
+export function takeBack(store: Store, clientRef: string): Promise<boolean> {
+  return exclusive(() => {
+    const entry = readQueue(store).find((q) => q.body.clientRef === clientRef);
+    if (!entry || entry.tried) return false;
+    dropQueued(store, clientRef);
+    return true;
+  });
 }
 
 export type Post = (orgId: string, body: { userId: string; checkouts: QueuedCheckout["body"][] }) =>
@@ -95,11 +117,13 @@ export async function sendQueue(store: Store, userId: string, post: Post): Promi
   for (const orgId of new Set(mine.map((q) => q.orgId))) {
     const all = mine.filter((q) => q.orgId === orgId);
     for (let i = 0; i < all.length; i += MAX_SYNC_BATCH) {
-      // Re-read each one: it may have been taken back, or sent by another tab, since the list was made.
-      const now = new Set(readQueue(store).map((q) => q.body.clientRef));
-      const left = all.slice(i, i + MAX_SYNC_BATCH).filter((q) => now.has(q.body.clientRef));
-      // Unless the device notes that it was sent, Undo could later delete a checkout the server has.
-      const batch = left.filter((q) => q.tried || saveQueued(store, { ...q, tried: true }));
+      const { left, batch } = await exclusive(() => {
+        // Re-read each one: it may have been taken back, or sent by another tab, since the list was made.
+        const now = new Set(readQueue(store).map((q) => q.body.clientRef));
+        const left = all.slice(i, i + MAX_SYNC_BATCH).filter((q) => now.has(q.body.clientRef));
+        // Unless the device notes that it was sent, Undo could later delete a checkout the server has.
+        return { left, batch: left.filter((q) => q.tried || saveQueued(store, { ...q, tried: true })) };
+      });
       if (batch.length < left.length) done.failed ??= { status: 400, message: "This device's storage is full. Free some space on it." };
       if (!batch.length) continue;
       const r = await post(orgId, { userId, checkouts: batch.map((q) => q.body) });

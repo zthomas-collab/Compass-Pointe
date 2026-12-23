@@ -29,6 +29,8 @@ describe("the offline queue", () => {
     saveQueued(s, b);
     saveQueued(s, a);
     s.setItem("something-else", "{");
+    s.setItem("offline-checkout:broken", "{");
+    s.setItem("offline-checkout:no-lines", JSON.stringify({ ...a, body: { ...a.body, lines: undefined } }));
     expect(readQueue(s)).toEqual([a, b]);
   });
 
@@ -105,15 +107,26 @@ describe("the offline queue", () => {
     expect(readQueue(s).map((q) => q.orgId)).toEqual(["lost"]);
   });
 
-  it("takes back only what was certainly not sent, and says when it can't save", () => {
+  it("never both sends a checkout and takes it back", async () => {
+    const s = storage();
+    const e = entry(1);
+    saveQueued(s, e);
+    let sent = 0;
+    const [back] = await Promise.all([takeBack(s, e.body.clientRef), sendQueue(s, "me", (org, b) => { sent += b.checkouts.length; return answer("RECORDED")(org, b); })]);
+    expect([back, sent]).toEqual([true, 0]);
+  });
+
+  it("takes back only what was certainly not sent, and says when it can't save", async () => {
     const s = storage(2);
     const [a, b] = [entry(1), entry(2, { tried: true })];
     expect([saveQueued(s, a), saveQueued(s, b), saveQueued(s, entry(3))]).toEqual([true, true, false]);
-    expect([takeBack(s, a.body.clientRef), takeBack(s, a.body.clientRef), takeBack(s, b.body.clientRef)]).toEqual([true, false, false]);
+    expect([await takeBack(s, a.body.clientRef), await takeBack(s, a.body.clientRef), await takeBack(s, b.body.clientRef)]).toEqual([true, false, false]);
   });
 });
 
 it("a UPC read as 12 or 13 digits is one code", () => {
-  expect(barcodeKey(" 012345678905 ")).toBe(barcodeKey("0012345678905"));
+  expect(barcodeKey(" 012345678905 ")).toBe("0012345678905");
+  expect(barcodeKey("0012345678905")).toBe("0012345678905");
+  expect(barcodeKey("012345678912")).toBe("0012345678912");
   expect(barcodeKey("ABC-1")).toBe("abc-1");
 });

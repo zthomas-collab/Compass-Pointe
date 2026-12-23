@@ -32,8 +32,9 @@ beforeAll(async () => {
 afterAll(async () => db?.close());
 
 it("parses quotes, line breaks, separators and byte-order marks", () => {
-  expect(parseCsv('\uFEFFname,qty\r\n"Tarp, 10x12","1,200"\r\n\r\n"say ""hi""\nthere",3')).toEqual([["name", "qty"], ["Tarp, 10x12", "1,200"], ['say "hi"\nthere', "3"]]);
-  expect(parseCsv("a;b\n1;2")).toEqual([["a", "b"], ["1", "2"]]);
+  expect(parseCsv('\uFEFFname,qty\r\n"Tarp, 10x12","1,200"\r\n\r\n"say ""hi""\nthere",3')).toEqual([
+    { row: 1, cells: ["name", "qty"] }, { row: 2, cells: ["Tarp, 10x12", "1,200"] }, { row: 4, cells: ['say "hi"\nthere', "3"] }]);
+  expect(parseCsv("a;b\n1;2")).toEqual([{ row: 1, cells: ["a", "b"] }, { row: 2, cells: ["1", "2"] }]);
   expect(() => parseCsv('a\n"open')).toThrow();
 });
 

@@ -18,18 +18,27 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("message", (e) => {
   if (e.data?.type === "keep") e.waitUntil(keep(e.data.url, e.data.assets).catch(() => {}));
+  if (e.data?.type === "forget") {
+    signedOut++;
+    e.waitUntil(caches.delete(CACHE));
+  }
 });
+
+/** Counts sign-outs, so a page asked for before one is not stored after it. */
+let signedOut = 0;
 
 // shortcut: files of earlier versions stay until sign-out; prune here if a device ever keeps many versions.
 async function keep(url, assets) {
   const page = new URL(url, self.location.origin);
   if (page.origin !== self.location.origin || !COUNTER.test(page.pathname)) return;
   page.hash = "";
+  const before = signedOut;
   const res = await fetch(page.href, { credentials: "same-origin" });
   if (!res.ok || res.redirected) return;
   const html = await res.clone().text();
   const inPage = html.match(/\/_next\/static\/[^"'\\\s)<>]+/g) ?? [];
-  const cache = await caches.open(CACHE);
+  if (signedOut !== before) return;
+  const cache = await caches.open(CACHE); // once deleted, writes through this handle are never seen again
   const files = [...new Set([...inPage, ...assets].map((a) => new URL(a, page).href))]
     .filter((a) => a.startsWith(`${self.location.origin}/_next/static/`) || a.startsWith(`${self.location.origin}/brand/`));
   await Promise.all(files.map(async (f) => { if (!(await cache.match(f, KEPT))) await cache.add(f); }));

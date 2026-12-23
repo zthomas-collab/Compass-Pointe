@@ -111,6 +111,10 @@ describe("the ledger", () => {
     const id = await stocked(5, {}, { sku: "WTR-1", barcode: "012345" });
     expect(await code(createItem(db, manager, orgA, item({ sku: "wtr-1" })))).toBe("CONFLICT");
     expect(await code(createItem(db, manager, orgA, item({ barcode: "012345" })))).toBe("CONFLICT");
+    // A 12-digit UPC is the same code as its 13-digit EAN.
+    await createItem(db, manager, orgA, item({ barcode: "036000291452" }));
+    expect(await code(createItem(db, manager, orgA, item({ barcode: "0036000291452" })))).toBe("CONFLICT");
+    expect(await code(createItem(db, manager, orgA, item({ barcode: "036000291469" })))).toBe("OK");
     expect(await code(createItem(db, other, orgB, item({ sku: "WTR-1", barcode: "012345" })))).toBe("OK"); // another organization's codes are its own
     expect(await code(updateItem(db, manager, orgA, id, item({ unit: "case" })))).toBe("CONFLICT");
     expect(await code(setItemArchived(db, manager, orgA, id, true))).toBe("CONFLICT");

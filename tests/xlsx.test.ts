@@ -4,7 +4,7 @@ import { workbook, zip } from "./helpers/xlsx";
 
 /** Reading an Excel workbook as rows of text. */
 
-const read = (o: Parameters<typeof workbook>[0]) => readXlsx(zip(workbook(o)));
+const read = (o: Parameters<typeof workbook>[0]) => readXlsx(zip(workbook(o))).map((r) => r.cells);
 const problem = (b: Buffer) => { try { readXlsx(b); return "OK"; } catch (e) { return (e as Error).message; } };
 
 describe("readXlsx", () => {
@@ -19,7 +19,12 @@ describe("readXlsx", () => {
   it("reads files whose tags carry a prefix and whose cells have no address", () => {
     const parts = workbook({ rows: "" });
     parts["xl/worksheets/sheet1.xml"] = `<x:worksheet xmlns:x="y"><!-- <x:row> --><x:sheetData><x:row><x:c><x:v>1</x:v></x:c><x:c t="inlineStr"><x:is><x:t><![CDATA[a<b]]></x:t></x:is></x:c></x:row></x:sheetData></x:worksheet>`;
-    expect(readXlsx(zip(parts))).toEqual([["1", "a<b"]]);
+    expect(readXlsx(zip(parts))).toEqual([{ row: 1, cells: ["1", "a<b"] }]);
+  });
+
+  it("keeps each row's place in the sheet when rows above it are blank or left out", () => {
+    const rows = `<row r="2"><c><v>1</v></c></row><row r="3"/><row><c><v>2</v></c></row><row r="9"><c><v>3</v></c></row><row r="1"><c><v>4</v></c></row>`;
+    expect(readXlsx(zip(workbook({ rows }))).map((r) => r.row)).toEqual([2, 4, 9, 10]);
   });
 
   it("turns dates into days, and leaves incomplete ones incomplete", () => {
