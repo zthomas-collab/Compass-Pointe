@@ -25,7 +25,7 @@ PGlite is single-process: stop `npm run dev` before running `db:*`/`admin:*` scr
 | `NEXT_PUBLIC_MAP_STYLE_URL` | ✅ | Licensed basemap style URL |
 | `MAP_TILE_ORIGINS` | ✅ | Space-separated origins added to CSP `img-src`/`connect-src` |
 | `NEXT_PUBLIC_DEFAULT_VIEW` | — | `lng,lat,zoom` initial map view |
-| `UPLOADS_DIR` | — | Local photo storage directory (dev only; production needs managed object storage) |
+| `UPLOADS_DIR` | — | Local photo storage directory (dev only; production needs `S3_BUCKET`, a private bucket; situation reports, photos and documents cannot be saved without it) |
 | `REQUIRE_MFA_FOR_PRIVILEGED` | — | Forced `true` in production |
 | `AUTH_PROVIDER` | ✅ | Must point to the managed provider; the dev adapter refuses to run in production |
 

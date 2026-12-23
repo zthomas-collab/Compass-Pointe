@@ -30,7 +30,7 @@ Stock access is a grant (`org_inventory_grants`), separate from the member's rol
 | Member with MANAGER | ❌ | ✅ | ✅ | all; void any time, with a reason | ✅ |
 | Member without a grant | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Any other organization, public | ❌ | ❌ | ❌ | ❌ | ❌ |
-| PLATFORM_ADMIN | ❌ | read (database policy; no screen yet) | ❌ | read | read |
+| PLATFORM_ADMIN | ❌ | totals and cover at `/admin/metrics`; rows by database policy only | ❌ | rows by database policy only | rows by database policy only |
 
 Balances change only through `inventory_transactions`, which nobody can edit or delete. Suspending the organization, ending the membership or revoking the grant ends access at the next request. A checkout stores household size and ZIP at most.
 
@@ -40,12 +40,21 @@ Balances change only through `inventory_transactions`, which nobody can edit or 
 |---|---|---|---|
 | Member with COUNTER | only the ones they recorded | ❌ | ❌ |
 | Member with MANAGER | only the ones they recorded | ✅ | ✅ |
-| PLATFORM_ADMIN | ❌ | read (database policy; no screen yet) | ❌ |
+| PLATFORM_ADMIN | ❌ | rows by database policy only; no screen | ❌ |
 | Everyone else | ❌ | ❌ | ❌ |
 
 A checkout is recorded under the person who made it, also when a manager accepts it later. If access ended before a device reconnected, its checkouts stay on the device and are not recorded.
 
 The device keeps the counter page and last known stock until nobody is signed in there, and unsent checkouts until they are sent. Neither holds names of people receiving aid.
+
+## Headquarters picture and situation reports (migration 0028; tested in `tests/metrics.test.ts`, `tests/sitreps.test.ts`)
+
+| Viewer | `/admin/metrics`, `GET /api/admin/metrics` | One partner, `/admin/metrics/orgs/[orgId]` | Situation reports: create, list, download |
+|---|---|---|---|
+| PLATFORM_ADMIN with MFA | read | read; every view is audited (`METRICS_ORG_VIEWED`) | ✅; audited (`SITREP_CREATED`, `SITREP_DOWNLOADED`) |
+| Everyone else, including county administrators and the organizations themselves | ❌ | ❌ | ❌ |
+
+Headquarters changes no stock. A report leaves the platform, so it never names a site that isn't public, and it shows people reached only as one total, from 10 or more visits that gave a household size. CSV cells that a spreadsheet would run as a formula are exported as text.
 
 ## Email confirmation (tested in `tests/email-verification.test.ts`)
 

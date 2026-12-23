@@ -22,10 +22,10 @@ const csp = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   turbopack: { root: __dirname },
-  serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-postgis", "pg", "sharp"],
+  serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-postgis", "pg", "pdfkit", "sharp"],
   // Site photos up to 5 MB plus multipart overhead.
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
-  outputFileTracingIncludes: { "/**": ["./db/migrations/**"] },
+  outputFileTracingIncludes: { "/**": ["./db/migrations/**", "./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans{,-Bold}.ttf"] },
   async redirects() {
     return [
       // "Black Book" was renamed to "Contacts".

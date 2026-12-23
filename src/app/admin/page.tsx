@@ -21,6 +21,18 @@ export default async function AdminHome() {
       <ul className="mt-5 grid gap-3 sm:grid-cols-2">
         {executive && (
           <li className="card p-4">
+            <Link className="text-lg font-semibold text-brand underline" href="/admin/metrics">Headquarters picture</Link>
+            <p className="mt-1 text-sm text-muted">Supplies, burn rate and household visits across every organization.</p>
+          </li>
+        )}
+        {executive && (
+          <li className="card p-4">
+            <Link className="text-lg font-semibold text-brand underline" href="/admin/sitreps">Situation reports</Link>
+            <p className="mt-1 text-sm text-muted">Create a report as PDF and CSV, and download earlier ones.</p>
+          </li>
+        )}
+        {executive && (
+          <li className="card p-4">
             <Link className="text-lg font-semibold text-brand underline" href="/admin/organizations">Organization approvals</Link>
             <p className="mt-1 text-sm text-muted">Verify, suspend and reinstate organizations (SOP-001, SOP-012).</p>
           </li>
