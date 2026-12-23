@@ -37,7 +37,10 @@ export async function createCounty(driver: Driver, actorId: string, raw: unknown
     return await runIn(driver, { kind: "system" }, async (tx) => {
       await assertExecutive(tx, actorId);
       const rows = await tx.query<{ id: string }>(
-        `INSERT INTO counties (name, state, fips, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+        // Without its code a county skips every ZIP check, so it is looked up by name when left blank.
+        `INSERT INTO counties (name, state, fips, created_by)
+         VALUES ($1, $2, COALESCE($3, (SELECT county_fips FROM zip_county WHERE state = $2
+           AND lower(county_name) = lower(regexp_replace($1, ' County$', '', 'i')) LIMIT 1)), $4) RETURNING id`,
         [input.name, input.state, input.fips ?? null, actorId],
       );
       await writeAudit(tx, {

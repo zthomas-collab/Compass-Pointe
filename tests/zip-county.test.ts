@@ -57,6 +57,7 @@ describe("static ZIP-county crosswalk", () => {
 
   it("back-fills the FIPS code on counties by name and state", async () => {
     const id = await createCounty(db, exec, { name: "Buncombe", state: "NC" });
+    await sys((tx) => tx.query(`UPDATE counties SET fips = NULL WHERE id = $1`, [id])); // as if added before codes were filled in
     await syncZipCounty(db, path.join(process.cwd(), "db", "data", "zip_county_nc_sc.csv")); // unchanged: no-op
     await sys((tx) => tx.query(`UPDATE platform_settings SET value = to_jsonb('stale'::text) WHERE key = 'zip_county_sha256'`));
     await syncZipCounty(db);
@@ -67,6 +68,7 @@ describe("static ZIP-county crosswalk", () => {
   it("zipMatchesCounty rejects a ZIP outside the county, and does not reject what the data does not cover", async () => {
     const buncombe = (await sys((tx) => tx.query<{ id: string }>(`SELECT id FROM counties WHERE name = 'Buncombe'`)))[0].id;
     const aiken = await createCounty(db, exec, { name: "Aiken", state: "SC" });
+    expect((await sys((tx) => tx.query<{ fips: string }>(`SELECT fips FROM counties WHERE id = $1`, [aiken])))[0].fips).toBe("45003"); // filled in from the name
     await syncZipCounty(db, path.join(process.cwd(), "db", "data", "zip_county_nc_sc.csv"));
     await sys((tx) => tx.query(`UPDATE platform_settings SET value = to_jsonb('stale'::text) WHERE key = 'zip_county_sha256'`));
     await syncZipCounty(db);
