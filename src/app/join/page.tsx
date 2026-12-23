@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ActionForm } from "@/components/action-form";
+import { SignOutForm } from "@/components/sign-out";
 import { JoinNewAccountForm, JoinSignInForm } from "@/components/team-forms";
 import { INVENTORY_LEVEL_LABELS, MEMBER_ROLE_LABELS } from "@/lib/inventory";
 import { getDriver } from "@/server/db";
@@ -34,7 +35,7 @@ export default async function JoinPage({ searchParams }: { searchParams: Promise
             {user && user.email !== invitation.email ? (
               <>
                 <p className="mb-3">This invitation is for <strong className="break-words">{invitation.email}</strong>. You&apos;re signed in as {user.email}. Sign out, then open the link from your email again.</p>
-                <form action={signOutAction}><button className="btn btn-primary" type="submit">Sign out</button></form>
+                <SignOutForm action={signOutAction} userId={user.id} className="btn btn-primary">Sign out</SignOutForm>
               </>
             ) : user ? (
               <ActionForm action={joinAction.bind(null, token)} submit={`Join as ${user.displayName}`} tone="btn-primary" />

@@ -39,6 +39,7 @@ export default async function DistributionsPage({ params, searchParams }: { para
                 <div className="flex flex-wrap items-center gap-2">
                   <time className="font-semibold" dateTime={d.at.toISOString()}>{whenText(d.at)}</time>
                   {d.voided && <span className="badge tone-bad">Voided</span>}
+                  {d.sentAt && <span className="badge tone-muted">Offline, sent {whenText(d.sentAt)}</span>}
                   <span className="text-sm text-muted">{d.siteName} · {d.eventName ?? "Day-to-day"} · by {d.recordedBy}</span>
                 </div>
                 <p className={`mt-1 text-sm ${d.voided ? "line-through" : ""}`}>{d.lines.map((l) => `${l.units} ${l.unit} ${l.name}`).join(", ")}</p>

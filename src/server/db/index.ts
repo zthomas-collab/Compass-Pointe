@@ -7,13 +7,14 @@ export type { Driver, Tx } from "./driver";
 
 /**
  * Creates the configured driver.
+ *  - pgliteDir given   -> PGlite there, whatever the environment says (tests ask for memory:// and must get it).
  *  - DATABASE_URL set  -> PostgreSQL/PostGIS via node-postgres (production, staging, CI with PostGIS).
  *  - otherwise         -> PGlite (PostgreSQL 18 + PostGIS in WASM), persisted to PGLITE_DATA_DIR
  *                         (default ./.data/pglite). Use "memory://" for an ephemeral database.
  * PGlite is single-process: stop the dev server before running CLI scripts against the same directory.
  */
 export async function createDriver(opts: { databaseUrl?: string; pgliteDir?: string } = {}): Promise<Driver> {
-  const url = opts.databaseUrl ?? process.env.DATABASE_URL;
+  const url = opts.databaseUrl ?? (opts.pgliteDir ? undefined : process.env.DATABASE_URL);
   if (url) {
     const { Pool } = await import("pg");
     return postgresDriver(new Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX ?? 10) }));

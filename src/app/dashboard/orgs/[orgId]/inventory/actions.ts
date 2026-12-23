@@ -6,11 +6,11 @@ import { keptValues } from "@/app/auth/actions";
 import type { KeptState } from "@/components/forms";
 import { actionErrorState } from "@/server/action-state";
 import { getDriver, type Driver } from "@/server/db";
-import { voidDistribution } from "@/server/modules/distributions";
+import { decideHeld, markShortfallChecked, voidDistribution } from "@/server/modules/distributions";
 import {
   addBarcode, countLot, createItem, receiveStock, removeBarcode, setItemArchived, transferLot, updateItem, writeOffLot,
 } from "@/server/modules/inventory";
-import { commitImport, discardImport, editImportRow, mapImport, MAX_CSV_BYTES, skipFlagged, stageCsv } from "@/server/modules/inventory-imports";
+import { commitImport, discardImport, editImportRow, mapImport, MAX_IMPORT_BYTES, skipFlagged, stageFile } from "@/server/modules/inventory-imports";
 import { requireUser } from "@/server/session";
 
 const fields = (form: FormData) => Object.fromEntries(form.entries());
@@ -93,13 +93,28 @@ export async function voidDistributionAction(orgId: string, distributionId: stri
   });
 }
 
+export async function decideHeldAction(orgId: string, holdId: string, decision: "accept" | "decline", _prev: KeptState, form: FormData): Promise<KeptState> {
+  return run(form, `/dashboard/orgs/${orgId}/inventory`, async (db, userId) => {
+    if (decision !== "accept" && decision !== "decline") return { error: "Unknown command." };
+    await decideHeld(db, userId, orgId, holdId, decision, form.get("reason"));
+    return decision === "accept" ? "Recorded." : "Declined.";
+  });
+}
+
+export async function shortfallCheckedAction(orgId: string, distributionId: string, itemId: string, _prev: KeptState, form: FormData): Promise<KeptState> {
+  return run(form, `/dashboard/orgs/${orgId}/inventory`, async (db, userId) => {
+    await markShortfallChecked(db, userId, orgId, distributionId, itemId);
+    return "Checked.";
+  });
+}
+
 export async function uploadImportAction(orgId: string, _prev: KeptState, form: FormData): Promise<KeptState> {
   let id = "";
   const state = await run(form, `/dashboard/orgs/${orgId}/inventory/import`, async (db, userId) => {
     const file = form.get("file");
-    if (!(file instanceof File) || !file.size) return { error: "Choose a CSV file.", fieldErrors: { file: ["Choose a file"] }, values: await keptValues(form) };
-    if (file.size > MAX_CSV_BYTES) return { error: "Files must be 2 MB or smaller.", fieldErrors: { file: ["Too large"] }, values: await keptValues(form) };
-    id = await stageCsv(db, userId, orgId, { siteId: form.get("siteId"), eventId: form.get("eventId"), bytes: Buffer.from(await file.arrayBuffer()) });
+    if (!(file instanceof File) || !file.size) return { error: "Choose a CSV or Excel file.", fieldErrors: { file: ["Choose a file"] }, values: await keptValues(form) };
+    if (file.size > MAX_IMPORT_BYTES) return { error: "Files must be 2 MB or smaller.", fieldErrors: { file: ["Too large"] }, values: await keptValues(form) };
+    id = await stageFile(db, userId, orgId, { siteId: form.get("siteId"), eventId: form.get("eventId"), bytes: Buffer.from(await file.arrayBuffer()) });
     return "Uploaded.";
   });
   if (!id) return state;

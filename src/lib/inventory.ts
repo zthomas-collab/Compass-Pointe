@@ -27,12 +27,17 @@ export function readCategory(v: string): ItemCategory | null {
 }
 
 export const BARCODE_LABELS = ["unit", "case", "pallet"] as const;
+/** One form for comparing barcodes: a 12-digit UPC is the same code as its 13-digit EAN. */
+export const barcodeKey = (v: string) => v.trim().toLowerCase().replace(/^(\d{12})$/, "0$1");
 export const MAX_UNITS = 1_000_000;
 /** The most of one item a single checkout may hand out. */
 export const MAX_CHECKOUT_UNITS = 10_000;
 export const MAX_CHECKOUT_LINES = 50;
 /** How long a counter may undo their own checkout; a manager can void any time. */
 export const UNDO_MINUTES = 15;
+/** Checkouts made offline: how many go in one request, and the age after which a manager must accept them. */
+export const MAX_SYNC_BATCH = 50;
+export const OFFLINE_HOLD_HOURS = 72;
 
 /** "2026-12-24" -> "Dec 24, 2026", without a time zone shifting the day. */
 export const dayText = (iso: string) =>

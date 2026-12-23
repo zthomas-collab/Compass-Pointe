@@ -89,11 +89,11 @@ describe("public account sign-up", () => {
     expect(await code(registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test", acceptTerms: "on", ...pw, passwordConfirm: "different password" }))).toBe("VALIDATION");
   });
 
-  it("creates the account and signs in at once, with no email; the password then signs in", async () => {
+  it("creates the account and signs in at once, with one confirmation email; the password then signs in", async () => {
     const { sessionToken, userId } = await registerPublicAccount(db, { displayName: "Pat Resident", email: "pat@example.test", acceptTerms: "on", ...pw });
     expect((await resolveSession(db, sessionToken))?.id).toBe(userId);
-    const mail = await sys((tx) => tx.query(`SELECT 1 FROM notification_jobs WHERE recipient_email = 'pat@example.test'`));
-    expect(mail).toHaveLength(0);
+    const mail = await sys((tx) => tx.query(`SELECT kind FROM notification_jobs WHERE recipient_email = 'pat@example.test'`));
+    expect(mail).toEqual([{ kind: "EMAIL_CONFIRM" }]);
     expect((await signInWithPassword(db, { email: "pat@example.test", password: pw.password })).userId).toBe(userId);
   });
 

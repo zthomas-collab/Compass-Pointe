@@ -20,9 +20,9 @@ export default async function ImportPage({ params }: { params: Promise<{ orgId: 
       <h1 className="mt-2 text-2xl font-bold">Import stock from a spreadsheet</h1>
       <p className="mt-1 text-sm text-muted">Upload a file, check what we found, then add it. Nothing changes until you confirm.</p>
       <section className="card mt-4 p-4" aria-labelledby="upload">
-        <h2 id="upload" className="mb-3 text-xl">Upload a CSV</h2>
+        <h2 id="upload" className="mb-3 text-xl">Upload a CSV or Excel file</h2>
         {sites.length ? <UploadForm action={uploadImportAction.bind(null, orgId)} sites={sites} events={events} /> : <NoSites orgId={orgId} />}
-        <p className="mt-4 text-sm text-muted">The first row must be headings. We look for: {IMPORT_FIELDS.map((f) => IMPORT_FIELD_LABELS[f].toLowerCase()).join(", ")}. New items need at least a name, quantity and unit.</p>
+        <p className="mt-4 text-sm text-muted">The first row must be headings. In Excel, only the first sheet is read. We look for: {IMPORT_FIELDS.map((f) => IMPORT_FIELD_LABELS[f].toLowerCase()).join(", ")}. New items need at least a name, quantity and unit.</p>
       </section>
       {staged.length > 0 && (
         <section className="card mt-4 p-4" aria-labelledby="unfinished">

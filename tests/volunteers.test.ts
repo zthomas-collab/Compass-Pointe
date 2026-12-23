@@ -582,7 +582,10 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-up capacity on real PostgreSQL"
         const rexec = await makeUser(pg, `race-exec-${Date.now()}@example.test`);
         await grantRole(pg, rexec, "PLATFORM_ADMIN");
         const radmin = await makeUser(pg, `race-admin-${Date.now()}@example.test`);
-        const county = await createCounty(pg, rexec, { name: `Race ${Date.now() % 100000}`, state: "NC" });
+        // A project's county comes from its site's ZIP, so it has to be the real one for 28801.
+        const county = (await runIn(pg, { kind: "system" }, (tx) => tx.query<{ id: string }>(
+          `INSERT INTO counties (name, state, fips) VALUES ('Buncombe', 'NC', '37021')
+           ON CONFLICT (state, name) DO UPDATE SET fips = EXCLUDED.fips RETURNING id`)))[0].id;
         const org = await makeOrg(pg, { name: `Race Org ${Date.now()}`, members: [{ userId: radmin, role: "ORG_ADMIN" }] });
         await runIn(pg, { kind: "system" }, (tx) => tx.query(`INSERT INTO organization_counties (org_id, county_id) VALUES ($1, $2)`, [org, county]));
         const pid = await createProject(pg, radmin, org, {

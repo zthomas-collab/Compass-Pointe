@@ -1,22 +1,23 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { parseCsv } from "@/lib/csv";
+import { parseCsv, type SheetRow } from "@/lib/csv";
 import {
-  IMPORT_FIELDS, MAX_IMPORT_ROWS, MAX_UNITS, readCategory, type ImportField, type ImportFlag,
+  barcodeKey, IMPORT_FIELDS, MAX_IMPORT_ROWS, MAX_UNITS, readCategory, type ImportField, type ImportFlag,
 } from "@/lib/inventory";
 import type { Driver, Tx } from "../db";
 import { runIn } from "../db/context";
 import { AppError, fromDbError } from "../errors";
+import { isOldOffice, isZip, readXlsx } from "../xlsx";
 import { parseOrThrow } from "./identity";
 import { assertInventory, assertOpenEvent, assertSite, findOrCreateLot, insertItem, isDay, postLedger, readInventory, TODAY } from "./inventory";
 import { writeAudit } from "./shared";
 
 /**
- * Importing stock from a CSV (migration 0026): stage the file, match its columns, review what needs a person, commit.
+ * Importing stock from a CSV or Excel file (migration 0026): stage the file, match its columns, review what needs a person, commit.
  * Nothing changes stock until the commit, which adds every row or none, once. Inventory managers only.
  */
 
-export const MAX_CSV_BYTES = 2 * 1024 * 1024;
+export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 const uuid = z.string().uuid();
 type Data = Record<ImportField, string>;
 type Decision = "NEW_ITEM" | "ADD_TO_ITEM" | "SKIP";
@@ -64,7 +65,7 @@ type Choice = { decision: "NEW_ITEM" } | { decision: "ADD_TO_ITEM"; itemId: stri
 /** Judges one row. `choice` is what a person decided after looking at it; without one, warnings are raised too. */
 function check(d: Data, ctx: Context, choice: Choice | null): Checked {
   const flags: ImportFlag[] = [];
-  const byBarcode = d.barcode ? ctx.byBarcode.get(d.barcode) : undefined;
+  const byBarcode = d.barcode ? ctx.byBarcode.get(barcodeKey(d.barcode)) : undefined;
   const bySku = d.sku ? ctx.bySku.get(d.sku.toLowerCase()) : undefined;
   const byCode = byBarcode ?? bySku;
   const chosen = choice?.decision === "ADD_TO_ITEM" ? ctx.byId.get(choice.itemId) : undefined;
@@ -102,12 +103,12 @@ async function loadContext(tx: Tx, orgId: string): Promise<Context> {
     today, byId,
     bySku: new Map(items.flatMap((i) => (i.sku ? [[i.sku.toLowerCase(), i] as const] : []))),
     byName: new Map(items.filter((i) => !i.archived).map((i) => [i.name.toLowerCase(), i])),
-    byBarcode: new Map(codes.map((c) => [c.barcode, { ...byId.get(c.item_id)!, perScan: c.units }])),
+    byBarcode: new Map(codes.map((c) => [barcodeKey(c.barcode), { ...byId.get(c.item_id)!, perScan: c.units }])),
   };
 }
 
 const lineKey = (d: Data, itemId: string | null) => JSON.stringify(
-  [itemId ?? (d.sku.toLowerCase() || d.barcode || `${d.name.toLowerCase()}|${d.unit.toLowerCase()}`), d.lotNumber, readDay(d.expirationDate), d.donorSource]);
+  [itemId ?? (d.sku.toLowerCase() || barcodeKey(d.barcode) || `${d.name.toLowerCase()}|${d.unit.toLowerCase()}`), d.lotNumber, readDay(d.expirationDate), d.donorSource]);
 
 type StoredRow = Checked & { row_number: number; raw: string[]; data: Data; reviewed: boolean };
 
@@ -133,10 +134,10 @@ async function saveRows(tx: Tx, importId: string, rows: StoredRow[]): Promise<vo
 }
 
 function decode(bytes: Buffer): string {
-  if (bytes.length > MAX_CSV_BYTES) throw new AppError("VALIDATION", "Files must be 2 MB or smaller.", { file: ["Too large"] });
-  if (bytes.subarray(0, 2).toString("latin1") === "PK" || bytes.includes(0)) {
-    throw new AppError("VALIDATION", "That isn't a CSV file. In Excel, choose File, Save As, then CSV.", { file: ["Save it as CSV first"] });
+  if (isOldOffice(bytes)) {
+    throw new AppError("VALIDATION", "This is an older Excel file or it has a password. Save it as an Excel Workbook (.xlsx) without a password, then upload it.", { file: ["Save it as .xlsx first"] });
   }
+  if (bytes.includes(0)) throw new AppError("VALIDATION", "That isn't a CSV or Excel file.", { file: ["Choose a .csv or .xlsx file"] });
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -168,11 +169,13 @@ async function lockStaged(tx: Tx, orgId: string, importId: string): Promise<Stor
   return r[0];
 }
 
-export async function stageCsv(driver: Driver, userId: string, orgId: string, input: { siteId: unknown; eventId: unknown; bytes: Buffer }): Promise<string> {
+export async function stageFile(driver: Driver, userId: string, orgId: string, input: { siteId: unknown; eventId: unknown; bytes: Buffer }): Promise<string> {
   const t = parseOrThrow(z.object({ siteId: uuid, eventId: uuid.nullable() }), { siteId: input.siteId, eventId: input.eventId || null });
-  let table: string[][];
+  if (input.bytes.length > MAX_IMPORT_BYTES) throw new AppError("VALIDATION", "Files must be 2 MB or smaller.", { file: ["Too large"] });
+  const excel = isZip(input.bytes);
+  let table: SheetRow[];
   try {
-    table = parseCsv(decode(input.bytes));
+    table = excel ? readXlsx(input.bytes) : parseCsv(decode(input.bytes));
   } catch (err) {
     if (err instanceof AppError) throw err;
     throw new AppError("VALIDATION", "The file has a quotation mark that is never closed.", { file: ["Can't be read"] });
@@ -181,16 +184,16 @@ export async function stageCsv(driver: Driver, userId: string, orgId: string, in
   if (table.length - 1 > MAX_IMPORT_ROWS) {
     throw new AppError("VALIDATION", `Import up to ${MAX_IMPORT_ROWS} rows at a time. This file has ${table.length - 1}.`, { file: ["Too many rows"] });
   }
-  const headers = table[0].map((h, i) => h.trim() || `Column ${i + 1}`);
+  const headers = table[0].cells.map((h, i) => h.trim() || `Column ${i + 1}`);
   const columns = guessColumns(headers);
   return manage(driver, userId, orgId, async (tx) => {
     await assertSite(tx, orgId, t.siteId);
     await assertOpenEvent(tx, t.eventId);
     const r = await tx.query<{ id: string }>(
-      `INSERT INTO inventory_imports (org_id, site_id, event_id, source, file_sha256, mapping, created_by) VALUES ($1, $2, $3, 'CSV', $4, $5::jsonb, $6) RETURNING id`,
-      [orgId, t.siteId, t.eventId, createHash("sha256").update(input.bytes).digest("hex"), JSON.stringify({ headers, columns }), userId]);
-    // Row numbers match what the person sees in the spreadsheet: the heading is row 1.
-    await saveRows(tx, r[0].id, checkAll(table.slice(1).map((raw, i) => ({ row_number: i + 2, raw })), columns, await loadContext(tx, orgId)));
+      `INSERT INTO inventory_imports (org_id, site_id, event_id, source, file_sha256, mapping, created_by) VALUES ($1, $2, $3, $7, $4, $5::jsonb, $6) RETURNING id`,
+      [orgId, t.siteId, t.eventId, createHash("sha256").update(input.bytes).digest("hex"), JSON.stringify({ headers, columns }), userId, excel ? "XLSX" : "CSV"]);
+    // Row numbers match what the person sees in the spreadsheet, blank rows counted.
+    await saveRows(tx, r[0].id, checkAll(table.slice(1).map((r) => ({ row_number: r.row, raw: r.cells })), columns, await loadContext(tx, orgId)));
     return r[0].id;
   });
 }
@@ -282,7 +285,7 @@ export async function commitImport(driver: Driver, userId: string, orgId: string
       const d = r.data;
       let itemId = r.itemId;
       if (r.decision === "NEW_ITEM") {
-        const keys = [d.sku && `sku:${d.sku.toLowerCase()}`, d.barcode && `code:${d.barcode}`, `name:${d.name.toLowerCase()}|${d.unit.toLowerCase()}`].filter(Boolean);
+        const keys = [d.sku && `sku:${d.sku.toLowerCase()}`, d.barcode && `code:${barcodeKey(d.barcode)}`, `name:${d.name.toLowerCase()}|${d.unit.toLowerCase()}`].filter(Boolean);
         const earlier = keys.map((k) => made.get(k)).find(Boolean);
         if (earlier && earlier.unit !== d.unit.toLowerCase()) {
           throw new AppError("CONFLICT", `Rows ${earlier.row} and ${r.row_number} use the same code with different units. Change or skip one of them.`);

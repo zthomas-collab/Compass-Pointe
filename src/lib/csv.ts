@@ -1,16 +1,21 @@
+/** One row and its place in the sheet, counted from 1 with blank rows included. */
+export type SheetRow = { row: number; cells: string[] };
+
 /** RFC 4180 CSV: quoted fields, doubled quotes, line breaks inside quotes, CRLF, a byte-order mark. Blank lines are dropped. */
-export function parseCsv(input: string): string[][] {
+export function parseCsv(input: string): SheetRow[] {
   const text = input.replace(/^\uFEFF/, "");
   const firstLine = text.slice(0, text.search(/[\r\n]|$/));
   // Spreadsheets in some regions save with semicolons or tabs.
   const sep = [",", ";", "\t"].reduce((best, c) => (firstLine.split(c).length > firstLine.split(best).length ? c : best), ",");
-  const rows: string[][] = [];
+  const rows: SheetRow[] = [];
+  let at = 0;
   let row: string[] = [];
   let cell = "";
   let quoted = false;
   const endRow = () => {
     row.push(cell);
-    if (row.some((c) => c.trim() !== "")) rows.push(row);
+    at++;
+    if (row.some((c) => c.trim() !== "")) rows.push({ row: at, cells: row });
     row = [];
     cell = "";
   };

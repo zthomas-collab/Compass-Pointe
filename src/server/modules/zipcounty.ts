@@ -30,6 +30,7 @@ export async function syncZipCounty(driver: Driver, csvPath = ZIP_COUNTY_CSV): P
   const sha = createHash("sha256").update(text).digest("hex");
   const rows = parseZipCountyCsv(text);
   return runIn(driver, { kind: "system" }, async (tx) => {
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [SETTING_KEY]); // one server loads it, the rest see it done
     const cur = await tx.query<{ v: string }>(`SELECT value #>> '{}' AS v FROM platform_settings WHERE key = $1`, [SETTING_KEY]);
     if (cur[0]?.v === sha) return { changed: false, rows: rows.length };
     await tx.query(`DELETE FROM zip_county`);

@@ -58,7 +58,7 @@ export default async function CounterPage({ params, searchParams }: { params: Pr
           <Link className="py-2 text-brand underline" href="/dashboard">Dashboard</Link>
         </nav>
       </div>
-      <Counter key={`${site.id}:${event?.id ?? ""}`} orgId={orgId} siteId={site.id} eventId={event?.id ?? null} initialItems={items} canAddStock={level === "MANAGER"} />
+      <Counter key={`${site.id}:${event?.id ?? ""}`} userId={user.id} orgId={orgId} siteId={site.id} eventId={event?.id ?? null} initialItems={items} canAddStock={level === "MANAGER"} />
     </div>
   );
 }

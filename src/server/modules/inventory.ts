@@ -60,7 +60,7 @@ export async function readInventory<T>(driver: Driver, userId: string, orgId: st
   return runIn(driver, { kind: "viewer", userId }, fn);
 }
 
-async function writeInventory<T>(driver: Driver, userId: string, orgId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function writeInventory<T>(driver: Driver, userId: string, orgId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   try {
     return await runIn(driver, { kind: "system" }, async (tx) => {
       await assertInventory(tx, userId, orgId, "MANAGER");
@@ -89,15 +89,17 @@ export async function assertOpenEvent(tx: Tx, eventId: string | null): Promise<v
 export type LedgerEntry = {
   orgId: string; lotId: string; type: "INBOUND" | "OUTBOUND_POS" | "TRANSFER" | "SHRINKAGE" | "ADJUSTMENT"; quantity: number;
   operationId: string; actorId: string; eventId?: string | null; distributionId?: string; importId?: string; reversesId?: string; reason?: string | null;
+  /** When it happened, if that is not now (a checkout made offline). */
+  occurredAt?: Date | null;
 };
 
 /** The only place stock changes. Callers posting to several lots go in lot id order, so two actions cannot deadlock. */
 export async function postLedger(tx: Tx, e: LedgerEntry): Promise<void> {
   await tx.query(
-    `INSERT INTO inventory_transactions (org_id, lot_id, type, quantity, event_id, distribution_id, import_id, operation_id, reverses_id, reason, actor_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    `INSERT INTO inventory_transactions (org_id, lot_id, type, quantity, event_id, distribution_id, import_id, operation_id, reverses_id, reason, actor_user_id, occurred_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::timestamptz, now()))`,
     [e.orgId, e.lotId, e.type, e.quantity, e.eventId ?? null, e.distributionId ?? null, e.importId ?? null, e.operationId,
-      e.reversesId ?? null, e.reason ?? null, e.actorId]);
+      e.reversesId ?? null, e.reason ?? null, e.actorId, e.occurredAt ?? null]);
 }
 
 export type LotKey = { itemId: string; siteId: string; lotNumber: string | null; expirationDate: string | null; donorSource: string | null };
@@ -132,6 +134,8 @@ async function lockLots(tx: Tx, orgId: string, ids: string[]): Promise<LockedLot
 // Items
 // ---------------------------------------------------------------------------
 
+/** The same as barcodeKey in src/lib/inventory.ts. */
+const barcodeKeySql = (v: string) => `regexp_replace(lower(${v}), '^([0-9]{12})$', '0\\1')`;
 const barcodeText = z.string().trim().min(1, "Scan or type the barcode").max(128);
 const itemFields = {
   name: z.string().trim().min(1, "Required").max(200),
@@ -148,7 +152,7 @@ async function assertFree(tx: Tx, orgId: string, field: "sku" | "barcode", value
   const r = field === "sku"
     ? await tx.query<{ name: string }>(`SELECT name FROM inventory_items WHERE org_id = $1 AND lower(sku) = lower($2) AND id IS DISTINCT FROM $3::uuid`, [orgId, value, exceptItem])
     : await tx.query<{ name: string }>(
-      `SELECT i.name FROM inventory_barcodes b JOIN inventory_items i ON i.id = b.item_id WHERE b.org_id = $1 AND b.barcode = $2`, [orgId, value]);
+      `SELECT i.name FROM inventory_barcodes b JOIN inventory_items i ON i.id = b.item_id WHERE b.org_id = $1 AND ${barcodeKeySql("b.barcode")} = ${barcodeKeySql("$2::text")} LIMIT 1`, [orgId, value]);
   if (r.length) {
     const label = field === "sku" ? "SKU" : "barcode";
     throw new AppError("CONFLICT", `That ${label} already belongs to ${r[0].name}.`, { [field]: [`Already used by ${r[0].name}`] });
@@ -342,7 +346,7 @@ export async function listInventory(driver: Driver, userId: string, orgId: strin
        FROM inventory_items i LEFT JOIN inventory_lots l ON l.item_id = i.id
       WHERE i.org_id = $1 AND (i.archived_at IS NOT NULL) = $2 AND ($3::text IS NULL OR i.category = $3)
         AND ($4 = '' OR position(lower($4) IN lower(i.name)) > 0 OR lower(i.sku) = lower($4)
-             OR EXISTS (SELECT 1 FROM inventory_barcodes b WHERE b.item_id = i.id AND b.barcode = $4))
+             OR EXISTS (SELECT 1 FROM inventory_barcodes b WHERE b.item_id = i.id AND ${barcodeKeySql("b.barcode")} = ${barcodeKeySql("$4::text")}))
       GROUP BY i.id ORDER BY lower(i.name), i.id`,
     [orgId, f.show === "archived", f.category ?? null, f.q]));
   return rows.map((r) => ({

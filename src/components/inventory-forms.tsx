@@ -4,6 +4,7 @@ import {
   BARCODE_LABELS, IMPORT_FIELDS, IMPORT_FIELD_LABELS, ITEM_CATEGORIES, ITEM_CATEGORY_LABELS, MAX_UNITS, readCategory, type ImportField,
 } from "@/lib/inventory";
 import { ActionForm, type KeptAction } from "./action-form";
+import { BarcodeField } from "./barcode-scan";
 import { Field, FieldError, type KeptState } from "./forms";
 
 type Choice = { id: string; name: string };
@@ -59,7 +60,7 @@ export function ItemForm({ action, item }: { action: KeptAction; item?: ItemValu
               <Field label="Unit" name="unit" state={state} required maxLength={40} defaultValue={v("unit")} hint="What you count one of: bottle, kit, case." />
               <Field label="SKU (optional)" name="sku" state={state} maxLength={64} defaultValue={v("sku")} />
               <Field label="Low stock alert at (optional)" name="lowStockThreshold" state={state} {...whole} min={0} defaultValue={v("lowStockThreshold")} hint="0 turns the alert off." />
-              {!item && <Field label="Barcode for one unit (optional)" name="barcode" state={state} maxLength={128} defaultValue={v("barcode")} autoComplete="off" hint="Scan it or type it." />}
+              {!item && <BarcodeField label="Barcode for one unit (optional)" name="barcode" state={state} maxLength={128} defaultValue={v("barcode")} autoComplete="off" hint="Scan it or type it." />}
             </div>
           </>
         );
@@ -73,7 +74,7 @@ export function BarcodeForm({ action, unit }: { action: KeptAction; unit: string
     <ActionForm action={action} submit="Add barcode">
       {(state, v) => (
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Barcode" name="barcode" state={state} required maxLength={128} autoComplete="off" defaultValue={v("barcode")} />
+          <BarcodeField label="Barcode" name="barcode" state={state} required maxLength={128} autoComplete="off" defaultValue={v("barcode")} />
           <label className="field"><span>Printed on</span>
             <select className="input" name="label" defaultValue={v("label") || "case"}>
               {BARCODE_LABELS.map((l) => <option key={l} value={l}>one {l}</option>)}
@@ -152,12 +153,20 @@ export function VoidForm({ action }: { action: KeptAction }) {
   );
 }
 
+export function DeclineForm({ action }: { action: KeptAction }) {
+  return (
+    <ActionForm action={action} submit="Decline this checkout" tone="btn-danger">
+      {(state, v) => <Field label="Reason" name="reason" state={state} required minLength={3} maxLength={500} defaultValue={v("reason")} hint="It will not be recorded, and stock stays as it is." />}
+    </ActionForm>
+  );
+}
+
 export function UploadForm({ action, sites, events }: { action: KeptAction; sites: Choice[]; events: Choice[] }) {
   return (
     <ActionForm action={action} submit="Upload and check" tone="btn-primary">
       {(state, v) => (
         <>
-          <Field label="CSV file" name="file" type="file" accept=".csv,text/csv" state={state} required hint="Up to 1,000 rows and 2 MB. From Excel: File, Save As, CSV." />
+          <Field label="File" name="file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" state={state} required hint="A .csv or .xlsx file, up to 1,000 rows and 2 MB." />
           <div className="grid gap-4 sm:grid-cols-2">
             <SiteSelect state={state} sites={sites} value={v("siteId")} label="Where the stock is" />
             <EventSelect state={state} events={events} value={v("eventId")} />

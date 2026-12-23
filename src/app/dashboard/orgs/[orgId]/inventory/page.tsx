@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ITEM_CATEGORIES, ITEM_CATEGORY_LABELS } from "@/lib/inventory";
 import { AppError } from "@/server/errors";
+import { listReview } from "@/server/modules/distributions";
 import { listInventory } from "@/server/modules/inventory";
 import { loadAccess, NoAccess } from "./access";
+import { NeedsReview } from "./review";
 
 export const metadata: Metadata = { title: "Inventory", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -23,6 +25,7 @@ export default async function InventoryPage({ params, searchParams }: { params: 
     throw err;
   }
   const manager = level === "MANAGER";
+  const review = manager ? await listReview(db, user.id, orgId) : null;
   const base = `/dashboard/orgs/${orgId}`;
   const filtered = Boolean(sp.q || sp.category || sp.show);
   return (
@@ -33,9 +36,10 @@ export default async function InventoryPage({ params, searchParams }: { params: 
       <div className="mt-4 flex flex-wrap gap-2">
         <Link className="btn btn-primary" href={`${base}/counter`}>Open the counter</Link>
         {manager && <Link className="btn btn-secondary" href={`${base}/inventory/new`}>New item</Link>}
-        {manager && <Link className="btn btn-secondary" href={`${base}/inventory/import`}>Import a CSV</Link>}
+        {manager && <Link className="btn btn-secondary" href={`${base}/inventory/import`}>Import a file</Link>}
         <Link className="btn btn-secondary" href={`${base}/distributions`}>Checkouts</Link>
       </div>
+      {review && <NeedsReview orgId={orgId} review={review} />}
       <form method="get" className="card mt-4 flex flex-wrap items-end gap-3 p-4">
         <label className="field min-w-0 flex-1 basis-48"><span>Name, SKU or barcode</span><input className="input" name="q" maxLength={200} defaultValue={sp.q ?? ""} /></label>
         <label className="field"><span>Category</span>
@@ -51,7 +55,7 @@ export default async function InventoryPage({ params, searchParams }: { params: 
         <h2 id="items" className="text-xl">Items ({items.length})</h2>
         {items.length === 0 ? (
           <p className="mt-2 text-sm text-muted">
-            {filtered ? "Nothing matches. Clear the filter to see everything." : manager ? "No items yet. Import a CSV, or add your first item." : "No items yet. An inventory manager can add them."}
+            {filtered ? "Nothing matches. Clear the filter to see everything." : manager ? "No items yet. Import a file, or add your first item." : "No items yet. An inventory manager can add them."}
           </p>
         ) : (
           <ul className="mt-2 divide-y divide-line">

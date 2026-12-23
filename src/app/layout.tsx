@@ -8,6 +8,7 @@ import { privilegedMfaRequired } from "@/server/modules/organizations";
 import { signOutAction, stopViewAsAction, viewAsAction } from "./auth/actions";
 import { BrandLogo, BrandMark } from "@/components/brand";
 import { MobileMenu } from "@/components/mobile-menu";
+import { ForgetCounter, SignOutForm } from "@/components/sign-out";
 import { ViewAsBar } from "@/components/view-as-bar";
 import { MessagingProvider } from "@/components/messaging/provider";
 import { MessagesLink } from "@/components/messaging/messages-link";
@@ -48,16 +49,14 @@ function SiteLinks({ className }: { className: string }) {
 }
 
 /** Account links: sign in and register when signed out; dashboard, security, admin and sign out when signed in. */
-function AccountLinks({ user, isAdmin, messaging, className }: { user: boolean; isAdmin: boolean; messaging: boolean; className: string }) {
-  return user ? (
+function AccountLinks({ userId, isAdmin, messaging, className }: { userId: string | null; isAdmin: boolean; messaging: boolean; className: string }) {
+  return userId ? (
     <>
       <Link href="/dashboard" className={className}>Dashboard</Link>
       {messaging && <MessagesLink className={`${className} xl:hidden`} />}
       <Link href="/account/security" className={className}>Security</Link>
       {isAdmin && <Link href="/admin" className={className}>Admin</Link>}
-      <form action={signOutAction}>
-        <button className={`${className} w-full text-left underline`}>Sign out</button>
-      </form>
+      <SignOutForm action={signOutAction} userId={userId} className={`${className} w-full text-left underline`}>Sign out</SignOutForm>
     </>
   ) : (
     <>
@@ -130,7 +129,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <SiteLinks className={navLink} />
             </div>
             <div className="hidden items-center gap-x-2 xl:flex">
-              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} messaging={messaging} className={navLink} />
+              <AccountLinks userId={user?.id ?? null} isAdmin={Boolean(isAdmin)} messaging={messaging} className={navLink} />
             </div>
             {/* Phones and tablets: one compact Menu button so the search and "Find Help Near Me" stay near the top. Works without JavaScript. */}
             <MobileMenu
@@ -138,11 +137,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               panelClassName="absolute right-0 z-50 mt-1.5 grid w-64 gap-0.5 rounded-md border border-white/20 bg-brand p-1.5 shadow-md"
             >
               <SiteLinks className={`${navLink} flex min-h-11 items-center text-base`} />
-              <AccountLinks user={Boolean(user)} isAdmin={Boolean(isAdmin)} messaging={messaging} className={`${navLink} flex min-h-11 items-center text-base`} />
+              <AccountLinks userId={user?.id ?? null} isAdmin={Boolean(isAdmin)} messaging={messaging} className={`${navLink} flex min-h-11 items-center text-base`} />
             </MobileMenu>
           </nav>
         </header>
         <main id="main" className="flex flex-1 flex-col">{children}</main>
+        {!user && <ForgetCounter />}
         {messaging && <ChatDock />}
         {hopeOrgs.length > 0 && <HopeDock orgs={hopeOrgs} />}
         <footer className="border-t border-line bg-surface px-3 py-2 text-center text-xs text-muted">
