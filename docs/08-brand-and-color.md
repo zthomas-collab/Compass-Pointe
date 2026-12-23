@@ -36,7 +36,7 @@ Tokens live in `src/app/globals.css` as `--cc-*` variables. The older `--hope-*`
 existing components work; new code should use the `--cc-*` names or the semantic names (`--brand`, `--link`, …).
 The hex values are provisional digital tokens taken from the official logo files, not verified official specifications.
 
-Headings use Cormorant Garamond and body text uses Inter.
+Headings use Cormorant Garamond and body text uses Inter. The Dashboard page uses Inter for its headings too.
 
 ## Resource status colors (semantic — reserved)
 

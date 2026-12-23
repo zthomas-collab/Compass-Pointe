@@ -89,33 +89,36 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* Theme variables come from validated config only (see src/config/brand.ts). */}
         <style id="brand-theme" dangerouslySetInnerHTML={{ __html: brandCss(brand) }} />
       </head>
-      <body className="flex min-h-full flex-col">
+      <body className="flex min-h-screen flex-col">
         <MaybeMessaging enabled={messaging} me={user ? { userId: user.id, name: user.displayName } : null}>
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-2">
           Skip to content
         </a>
-        <aside aria-label="Emergency information" className="bg-bad-bg px-3 py-1 text-center text-sm text-bad">
-          <strong>Life-threatening emergency? Call 911.</strong> {brand.name} coordinates resources; it does not dispatch help.
-        </aside>
+        <div className="bg-bad-bg">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-center gap-x-6 px-4 sm:px-6">
+            <aside aria-label="Emergency information" className="py-2 text-center text-sm leading-normal text-bad">
+              <strong>Life-threatening emergency? Call 911.</strong> {brand.name} coordinates resources; it does not dispatch help.
+            </aside>
+            {(viewAsAdmin || user?.platformRoles.includes("PLATFORM_ADMIN")) && (
+              <ViewAsBar
+                viewing={viewAsAdmin ? { name: user?.displayName ?? "a demo account", adminEmail: viewAsAdmin.email } : null}
+                viewAs={viewAsAction}
+                stop={stopViewAsAction}
+              />
+            )}
+          </div>
+        </div>
         {needsMfa && (
           <aside aria-label="Security notice" className="bg-warn-bg px-3 py-1 text-center text-sm text-warn">
             <strong>Action needed:</strong> your role requires multi-factor authentication.{" "}
             <Link className="underline" href="/account/security?required=1">Set it up now</Link>
           </aside>
         )}
-        {(viewAsAdmin || user?.platformRoles.includes("PLATFORM_ADMIN")) && (
-          <ViewAsBar
-            viewing={viewAsAdmin ? { name: user?.displayName ?? "a demo account", adminEmail: viewAsAdmin.email } : null}
-            viewAs={viewAsAction}
-            stop={stopViewAsAction}
-          />
-        )}
         <header className="border-b-2 border-gold bg-brand text-white">
-          {/* Full width, with the same side padding as the map search below, so the header spans edge to edge on wide screens. */}
-          <nav aria-label="Main" className="flex w-full flex-wrap items-center gap-x-1 gap-y-1 px-3 py-1.5">
-            <div className="mr-auto xl:mr-0">
+          <nav aria-label="Main" className="mx-auto flex w-full max-w-7xl items-center justify-between gap-x-4 px-4 py-2 sm:px-6">
+            <div className="shrink-0">
               {brand.logoPath ? (
-                <Link href="/" className="block rounded-md bg-white px-2 py-1" aria-label={`${brand.name} home`}>
+                <Link href="/" className="block rounded-lg bg-white px-3 py-1.5" aria-label={`${brand.name} home`}>
                   <BrandLogo src={brand.logoPath} size={brand.logoSize} name={brand.name} tagline={brand.tagline} className="h-9 lg:h-11" />
                 </Link>
               ) : (
@@ -125,11 +128,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 </Link>
               )}
             </div>
-            {/* Wide screens: site links spread through the middle, account actions on the right. */}
-            <div className="hidden flex-1 items-center justify-center gap-x-4 px-4 xl:flex 2xl:gap-x-6">
+            {/* Wide screens: site links in the middle, account actions on the right. */}
+            <div className="hidden items-center gap-x-1 xl:flex">
               <SiteLinks className={navLink} />
             </div>
-            <div className="hidden items-center gap-x-2 xl:flex">
+            <div className="hidden items-center gap-x-1 xl:flex">
               <AccountLinks userId={user?.id ?? null} isAdmin={Boolean(isAdmin)} messaging={messaging} className={navLink} />
             </div>
             {/* Phones and tablets: one compact Menu button so the search and "Find Help Near Me" stay near the top. Works without JavaScript. */}
@@ -144,8 +147,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </header>
         <main id="main" className="flex flex-1 flex-col">{children}</main>
         {!user && <ForgetCounter />}
-        {messaging && <ChatDock />}
-        {hopeOrgs.length > 0 && <HopeDock orgs={hopeOrgs} />}
+        {/* Sticky, in the page flow above the footer: the buttons float while scrolling and can never cover the footer,
+            however tall it wraps. bottom-16 also clears the Next.js dev badge. Panels overflow upward. */}
+        <div className="pointer-events-none sticky bottom-16 z-40 mt-8 mb-3 h-11 shrink-0 empty:hidden print:hidden">
+          {messaging && <ChatDock />}
+          {hopeOrgs.length > 0 && <HopeDock orgs={hopeOrgs} />}
+        </div>
         <footer className="border-t border-line bg-surface px-3 py-2 text-center text-xs text-muted">
           <strong className="text-ink">{brand.name}</strong> is a nonprofit. Information is provided by
           participating organizations — always check timestamps. Road and resource reports are not official government

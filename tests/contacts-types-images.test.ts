@@ -263,4 +263,14 @@ describe("Contacts search by text, type, ZIP and radius", () => {
     await createSite(db, outsider, hidden, site({ name: "Private depot", visibility: "PRIVATE_ORGANIZATION", postalCode: "28555", lat: 34.9, lng: -77.2 }));
     expect(await searchPlaces(db, null, "28555")).toEqual([]);
   });
+
+  it("filters by organization type, so outreach can list nonprofits only", async () => {
+    await makeOrg(db, { name: "Vendor Org", serviceType: "WATER", orgType: "VENDOR", consent: true });
+    const nonprofits = await searchContacts(db, { orgType: "NONPROFIT", service: "WATER" });
+    expect(names(nonprofits)).toEqual(["[TEST] Water Org"]);
+    expect(nonprofits.entries[0].orgType).toBe("NONPROFIT");
+    expect(names(await searchContacts(db, { orgType: "VENDOR" }))).toEqual(["[TEST] Vendor Org"]);
+    expect(names(await searchContacts(db, { orgType: "", service: "WATER" }))).toEqual(["[TEST] Vendor Org", "[TEST] Water Org"]);
+    await expect(searchContacts(db, { orgType: "BANK" })).rejects.toMatchObject({ code: "VALIDATION" });
+  });
 });

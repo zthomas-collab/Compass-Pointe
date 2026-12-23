@@ -78,7 +78,6 @@
   --font-serif: var(--font-serif-face), "Libre Baskerville", Georgia, "Times New Roman", serif;
 }
 
-html, body { height: 100%; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 @layer base { a { color: inherit; } } /* layered so text-* utilities on links win */

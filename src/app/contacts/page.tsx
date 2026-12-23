@@ -9,7 +9,7 @@ import {
   searchContacts,
   type ContactsSearch,
 } from "@/server/modules/directory";
-import { telHref } from "@/lib/domain";
+import { ORG_TYPE_LABELS, ORG_TYPES, telHref } from "@/lib/domain";
 import { ServiceBadge, ServiceSwatch } from "@/components/service-forms";
 import { SyntheticBadge, Timestamp } from "@/components/status";
 
@@ -19,13 +19,14 @@ export const metadata: Metadata = {
 };
 export const dynamic = "force-dynamic";
 
-type SP = { q?: string; service?: string; zip?: string; radius?: string };
+type SP = { q?: string; service?: string; orgType?: string; zip?: string; radius?: string };
 
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const form = {
     q: (sp.q ?? "").slice(0, 80),
     service: sp.service ?? "",
+    orgType: sp.orgType ?? "",
     zip: (sp.zip ?? "").trim().slice(0, 5),
     radius: sp.radius ?? String(DEFAULT_RADIUS_MILES),
   };
@@ -41,7 +42,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   }
   const typeOf = (code: string) => serviceTypes.find((t) => t.code === code);
   const entries = result?.entries ?? [];
-  const filtering = Boolean(form.q || form.service || form.zip);
+  const filtering = Boolean(form.q || form.service || form.orgType || form.zip);
 
   return (
     <div className="mx-auto w-full max-w-4xl px-3 py-4 sm:px-4">
@@ -51,17 +52,26 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
         chooses whether to be listed and which contact details are public.
       </p>
 
-      <form method="get" role="search" className="card mt-3 grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_0.6fr_0.7fr_auto] lg:items-end">
+      <form method="get" role="search" className="card mt-3 grid gap-3 p-3 sm:grid-cols-2 sm:items-end lg:grid-cols-3">
         <label className="field">
           <span>Name, description or service</span>
           <input name="q" defaultValue={form.q} className="input" maxLength={80} placeholder="e.g. clinic, case management" />
         </label>
         <label className="field">
-          <span>Type</span>
+          <span>Service type</span>
           <select name="service" defaultValue={form.service} className="input">
             <option value="">All types</option>
             {serviceTypes.map((t) => (
               <option key={t.code} value={t.code}>{t.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Organization type</span>
+          <select name="orgType" defaultValue={form.orgType} className="input">
+            <option value="">All organizations</option>
+            {ORG_TYPES.map((t) => (
+              <option key={t} value={t}>{ORG_TYPE_LABELS[t]}</option>
             ))}
           </select>
         </label>
@@ -77,11 +87,11 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
             ))}
           </select>
         </label>
-        <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
+        <div className="flex gap-2">
           <button className="btn btn-primary flex-1" type="submit">Search</button>
           {filtering && <a className="btn btn-secondary" href="/contacts">Clear</a>}
         </div>
-        <small id="radius-hint" className="text-muted sm:col-span-2 lg:col-span-5">
+        <small id="radius-hint" className="text-muted sm:col-span-2 lg:col-span-3">
           The distance applies when you enter a ZIP code. It is measured to the organization&apos;s nearest public location or office ZIP.
         </small>
       </form>
@@ -118,6 +128,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                   </h2>
                   <div className="mt-1 flex flex-wrap gap-1">
                     <span className="badge tone-ok">Verified organization</span>
+                    <span className="badge tone-muted">{ORG_TYPE_LABELS[e.orgType]}</span>
                     <SyntheticBadge show={e.isSynthetic} />
                   </div>
                 </div>

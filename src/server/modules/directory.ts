@@ -11,6 +11,7 @@ import { writeAudit } from "./shared";
 import { likePattern } from "./sql";
 import type { ObjectStore } from "../storage";
 import { SOCIAL_KINDS, parseSocialLink, parseWebUrl, type SocialKind } from "@/lib/links";
+import { ORG_TYPES, type OrgType } from "@/lib/domain";
 import { OFFER_TYPES, type OfferType } from "@/lib/offers";
 
 /**
@@ -32,6 +33,7 @@ export async function listServiceTypes(driver: Driver): Promise<ServiceType[]> {
 
 export type ContactEntry = {
   id: string;
+  orgType: OrgType;
   displayName: string;
   description: string | null;
   website: string | null;
@@ -60,6 +62,10 @@ export const contactsQuerySchema = z.object({
   service: z
     .string()
     .regex(/^[A-Z_]{2,40}$/)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  orgType: z
+    .enum(ORG_TYPES)
     .optional()
     .or(z.literal("").transform(() => undefined)),
   zip: z
@@ -106,7 +112,7 @@ export async function searchContacts(driver: Driver, raw: unknown = {}): Promise
     }
     const rows = await tx.query<Record<string, unknown>>(
       `WITH origin AS (SELECT CASE WHEN $3::text IS NULL THEN NULL ELSE ics.zip_point($3) END AS pt)
-       SELECT c.id, c.display_name, c.description, c.website, c.public_phone, c.public_email, c.public_postal_code,
+       SELECT c.id, c.org_type, c.display_name, c.description, c.website, c.public_phone, c.public_email, c.public_postal_code,
               c.service_type, c.service_label, c.service_short, c.service_color, c.additional_service_types,
               c.public_site_count, c.approved_at, c.updated_at, c.is_synthetic, d.dist_m
          FROM public_contacts c
@@ -121,20 +127,21 @@ export async function searchContacts(driver: Driver, raw: unknown = {}): Promise
         WHERE NOT EXISTS (SELECT 1 FROM unnest($1::text[]) t
                            WHERE NOT (c.display_name ILIKE t OR coalesce(c.description, '') ILIKE t OR coalesce(c.service_text, '') ILIKE t))
           AND ($2::text IS NULL OR c.service_type = $2 OR $2 = ANY (c.additional_service_types))
+          AND ($5::text IS NULL OR c.org_type::text = $5)
           AND ($3::text IS NULL
                OR (origin.pt IS NOT NULL AND d.dist_m <= $4)
                OR (origin.pt IS NULL AND (c.public_postal_code = $3
                    OR EXISTS (SELECT 1 FROM public_sites ps WHERE ps.org_id = c.id AND ps.postal_code = $3))))
         ORDER BY d.dist_m NULLS LAST, c.display_name
         LIMIT 200`,
-      [terms, q.service ?? null, zip, q.radius * METERS_PER_MILE],
+      [terms, q.service ?? null, zip, q.radius * METERS_PER_MILE, q.orgType ?? null],
     );
     return {
       zip,
       radiusMiles: q.radius,
       zipResolution,
       entries: rows.map((r) => ({
-        id: r.id as string, displayName: r.display_name as string, description: r.description as string | null,
+        id: r.id as string, orgType: r.org_type as OrgType, displayName: r.display_name as string, description: r.description as string | null,
         website: r.website as string | null, publicPhone: r.public_phone as string | null,
         publicEmail: r.public_email as string | null, publicPostalCode: r.public_postal_code as string | null,
         serviceType: r.service_type as string, serviceLabel: r.service_label as string, serviceShort: r.service_short as string,
