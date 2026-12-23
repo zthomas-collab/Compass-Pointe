@@ -81,6 +81,14 @@ export async function submitResource(driver: Driver, userId: string, raw: unknow
       const who = await assertAuthor(tx, userId);
       if (input.orgId && !who.orgIds.includes(input.orgId)) throw new AppError("FORBIDDEN", "You cannot add materials for that organization.");
       if (!input.orgId && !who.executive && !who.countyAdmin) throw new AppError("VALIDATION", "Choose your organization.", { orgId: ["Required"] });
+      // One submission at a time per person, so the limit holds and a repeated send finds the first one.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`learning:${userId}`]);
+      const same = await tx.query<{ id: string; status: LearningStatus }>(
+        `SELECT id, status FROM learning_resources
+          WHERE submitted_by = $1 AND status IN ('PENDING_REVIEW','PUBLISHED') AND org_id IS NOT DISTINCT FROM $2::uuid AND title = $3 AND description = $4
+            AND category = $5 AND youtube_id IS NOT DISTINCT FROM $6 AND body IS NOT DISTINCT FROM $7 LIMIT 1`,
+        [userId, input.orgId ?? null, input.title, input.description, input.category, c.youtubeId, c.body]);
+      if (same.length) return same[0];
       if (!who.executive) {
         const pending = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM learning_resources WHERE submitted_by = $1 AND status = 'PENDING_REVIEW'`, [userId]);
         if (pending[0].n >= PENDING_LIMIT) throw new AppError("RATE_LIMITED", `You have ${PENDING_LIMIT} items waiting for review. Please wait for a decision before adding more.`);
@@ -120,7 +128,7 @@ export async function moderateResource(driver: Driver, userId: string, raw: unkn
       if (cur[0].revision !== i.revision || !move.from.includes(cur[0].status)) throw new AppError("CONFLICT", STALE);
       await tx.query(
         `UPDATE learning_resources SET status = $2, published_at = CASE WHEN $2 = 'PUBLISHED' THEN coalesce(published_at, now()) END,
-                reviewed_by = $3, last_reviewed_at = now(), review_note = $4 WHERE id = $1`,
+                reviewed_by = $3, last_reviewed_at = now(), review_note = $4, revision = revision + 1 WHERE id = $1`,
         [i.resourceId, move.to, userId, i.note]);
       await writeAudit(tx, { actorUserId: userId, action: `LEARNING_${i.decision.toUpperCase()}`, subjectType: "learning_resource", subjectId: i.resourceId });
     });
@@ -134,9 +142,9 @@ export async function editResource(driver: Driver, userId: string, raw: unknown)
   const i = parseOrThrow(editSchema, raw);
   try {
     return await runIn(driver, { kind: "system" }, async (tx) => {
-      const who = await loadAuthor(tx, userId);
       const cur = await tx.query<{ kind: LearningKind; status: LearningStatus; revision: number; submitted_by: string; org_id: string | null }>(
         `SELECT kind, status, revision, submitted_by, org_id FROM learning_resources WHERE id = $1 FOR UPDATE`, [i.resourceId]);
+      const who = await loadAuthor(tx, userId); // after the wait for the lock, so a membership that ended meanwhile counts
       if (!cur.length || !canEdit(who, userId, cur[0])) throw notFound();
       if (cur[0].status === "ARCHIVED") throw new AppError("CONFLICT", "Archived items cannot be edited.");
       if (cur[0].revision !== i.revision) throw new AppError("CONFLICT", STALE);

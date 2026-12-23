@@ -23,7 +23,7 @@ export function parseZipCountyCsv(text: string): ZipCountyRow[] {
 
 /**
  * Loads the static crosswalk when it is new or changed (compared by SHA-256, kept in platform_settings), then
- * back-fills `counties.fips` for counties whose state and name match. Idempotent; a no-op when unchanged.
+ * back-fills `counties.fips` for counties whose state and name match. Idempotent.
  */
 export async function syncZipCounty(driver: Driver, csvPath = ZIP_COUNTY_CSV): Promise<{ changed: boolean; rows: number }> {
   const text = readFileSync(/* turbopackIgnore: true */ csvPath, "utf8");
@@ -32,7 +32,10 @@ export async function syncZipCounty(driver: Driver, csvPath = ZIP_COUNTY_CSV): P
   return runIn(driver, { kind: "system" }, async (tx) => {
     await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [SETTING_KEY]); // one server loads it, the rest see it done
     const cur = await tx.query<{ v: string }>(`SELECT value #>> '{}' AS v FROM platform_settings WHERE key = $1`, [SETTING_KEY]);
-    if (cur[0]?.v === sha) return { changed: false, rows: rows.length };
+    if (cur[0]?.v === sha) {
+      await fillCountyCodes(tx); // counties may have been added since
+      return { changed: false, rows: rows.length };
+    }
     await tx.query(`DELETE FROM zip_county`);
     const BATCH = 1000;
     for (let i = 0; i < rows.length; i += BATCH) {
@@ -43,11 +46,7 @@ export async function syncZipCounty(driver: Driver, csvPath = ZIP_COUNTY_CSV): P
         [b.map((r) => r.zip), b.map((r) => r.countyFips), b.map((r) => r.state), b.map((r) => r.countyName), b.map((r) => r.landShare)],
       );
     }
-    await tx.query(
-      `UPDATE counties c SET fips = z.county_fips
-         FROM (SELECT DISTINCT county_fips, state, county_name FROM zip_county) z
-        WHERE c.fips IS NULL AND c.state = z.state AND lower(regexp_replace(c.name, ' County$', '', 'i')) = lower(z.county_name)`,
-    );
+    await fillCountyCodes(tx);
     await tx.query(
       `INSERT INTO platform_settings (key, value) VALUES ($1, to_jsonb($2::text))
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
@@ -55,6 +54,14 @@ export async function syncZipCounty(driver: Driver, csvPath = ZIP_COUNTY_CSV): P
     );
     return { changed: true, rows: rows.length };
   });
+}
+
+async function fillCountyCodes(tx: Tx): Promise<void> {
+  await tx.query(
+    `UPDATE counties c SET fips = z.county_fips
+       FROM (SELECT DISTINCT county_fips, state, county_name FROM zip_county) z
+      WHERE c.fips IS NULL AND c.state = z.state AND lower(regexp_replace(c.name, ' County$', '', 'i')) = lower(z.county_name)`,
+  );
 }
 
 export type ZipCounty = { countyFips: string; state: string; countyName: string; landShare: number };

@@ -112,7 +112,7 @@ Consent is recorded (`directory_consent_at`, `directory_consent_by`) and withdra
 | Action | Public | Org VIEWER | Org EDITOR / ORG_ADMIN | County admin | Platform admin |
 |---|---|---|---|---|---|
 | Read published videos and articles | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Read unpublished ones and review notes | ❌ | own org | own org | own | ✅ |
+| Read unpublished ones and review notes | ❌ | ❌ (no screen; the database would allow own org) | own org | own | ✅ |
 | Add or change one (goes to review) | ❌ | ❌ | own org | own | ✅ (published directly) |
 | Approve, return, archive | ❌ | ❌ | ❌ | ❌ | ✅ |
 | List and open requests referred to the org, with the person's consent | ❌ | own org | own org | own counties | ✅ |

@@ -523,9 +523,11 @@ export async function transitionApplication(driver: Driver, userId: string, raw:
       const role = cap.kind === "provider" ? "PROVIDER" : cap.role;
       const visible = input.visibleToApplicant || input.to === "INFO_REQUIRED" || (input.to === "CLOSED" && input.closureReason === "DENIED");
       await setActor(tx, { id: userId, role, orgId: cap.kind === "provider" ? cap.orgId : null, note: input.note, visible });
+      // Back with the county, or handled by it: an earlier provider must not regain access through a later status.
+      const withCounty = input.to === "APPROVED" || a[0].status === "APPROVED";
       await tx.query(
-        `UPDATE assistance_applications SET status = $2, closure_reason = $3, referred_org_id = coalesce($4::uuid, referred_org_id) WHERE id = $1`,
-        [input.applicationId, input.to, input.to === "CLOSED" ? input.closureReason : null, referOrg],
+        `UPDATE assistance_applications SET status = $2, closure_reason = $3, referred_org_id = $4 WHERE id = $1`,
+        [input.applicationId, input.to, input.to === "CLOSED" ? input.closureReason : null, referOrg ?? (withCounty ? null : a[0].referred_org_id)],
       );
       await writeAudit(tx, { actorUserId: userId, action: `APPLICATION_${input.to}`, subjectType: "assistance_application", subjectId: input.applicationId,
         details: { from: a[0].status, as: role } });

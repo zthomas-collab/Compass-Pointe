@@ -58,7 +58,9 @@ describe("static ZIP-county crosswalk", () => {
   it("back-fills the FIPS code on counties by name and state", async () => {
     const id = await createCounty(db, exec, { name: "Buncombe", state: "NC" });
     await sys((tx) => tx.query(`UPDATE counties SET fips = NULL WHERE id = $1`, [id])); // as if added before codes were filled in
-    await syncZipCounty(db, path.join(process.cwd(), "db", "data", "zip_county_nc_sc.csv")); // unchanged: no-op
+    expect((await syncZipCounty(db)).changed).toBe(false); // same file, but the county still gets its code
+    expect((await sys((tx) => tx.query<{ fips: string }>(`SELECT fips FROM counties WHERE id = $1`, [id])))[0].fips).toBe("37021");
+    await sys((tx) => tx.query(`UPDATE counties SET fips = NULL WHERE id = $1`, [id]));
     await sys((tx) => tx.query(`UPDATE platform_settings SET value = to_jsonb('stale'::text) WHERE key = 'zip_county_sha256'`));
     await syncZipCounty(db);
     const r = await sys((tx) => tx.query<{ fips: string }>(`SELECT fips FROM counties WHERE id = $1`, [id]));

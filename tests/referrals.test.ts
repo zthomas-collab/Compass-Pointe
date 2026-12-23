@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Driver, Tx } from "@/server/db";
 import { runIn } from "@/server/db/context";
 import {
-  createRoutingRule, getApplicationForStaff, listOrgReferrals, listProviderOrgs, listRoutingRules, setRoutingRuleActive, submitApplication, transitionApplication,
+  addApplicationNote, createRoutingRule, getApplicationForStaff, listOrgReferrals, listProviderOrgs, listRoutingRules, setRoutingRuleActive, submitApplication, transitionApplication,
 } from "@/server/modules/assistance";
 import { assignCountyAdmin, createCounty } from "@/server/modules/counties";
 import { freshDb } from "./helpers/db";
@@ -35,9 +35,9 @@ afterAll(async () => {
   await db?.close();
 });
 
-async function referred(): Promise<string> {
+async function referred(applicant = resident): Promise<string> {
   await createRoutingRule(db, adminA, { countyId: countyA, categoryCode: "HOUSING", handlerOrgId: orgP }).catch(() => undefined);
-  const id = await submitApplication(db, resident, form());
+  const id = await submitApplication(db, applicant, form());
   await transitionApplication(db, adminA, { applicationId: id, to: "UNDER_REVIEW" });
   await transitionApplication(db, adminA, { applicationId: id, to: "APPROVED" });
   await transitionApplication(db, adminA, { applicationId: id, to: "REFERRED" });
@@ -77,6 +77,25 @@ describe("provider referrals", () => {
     expect((await getApplicationForStaff(db, provider, id)).status).toBe("REFERRED");
     const note = (await getApplicationForStaff(db, adminA, id)).events.find((e) => e.note?.startsWith("No crew"));
     expect(note).toBeDefined();
+  });
+
+  it("a provider that handed a request back does not see it again when the county handles it itself", async () => {
+    const id = await referred(await makeUser(db, "second-resident@example.test"));
+    await transitionApplication(db, provider, { applicationId: id, to: "APPROVED", note: "No crew available." });
+    await transitionApplication(db, adminA, { applicationId: id, to: "IN_PROGRESS" });
+    expect(await code(getApplicationForStaff(db, provider, id))).toBe("NOT_FOUND");
+    expect((await listOrgReferrals(db, provider, orgP)).rows.map((r) => r.id)).not.toContain(id);
+    await transitionApplication(db, adminA, { applicationId: id, to: "CLOSED", closureReason: "DUPLICATE" });
+  });
+
+  it("a provider does not see the county's private notes", async () => {
+    const id = await referred(await makeUser(db, "third-resident@example.test"));
+    await addApplicationNote(db, adminA, id, "PRIVATE county note", false);
+    await addApplicationNote(db, adminA, id, "Shared with everyone", true);
+    const notes = async (who: string) => (await getApplicationForStaff(db, who, id)).events.map((e) => e.note);
+    expect(await notes(adminA)).toContain("PRIVATE county note");
+    expect(await notes(provider)).toContain("Shared with everyone");
+    expect(await notes(provider)).not.toContain("PRIVATE county note");
   });
 });
 

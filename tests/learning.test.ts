@@ -131,6 +131,16 @@ describe("simultaneous and later changes", () => {
     expect(both.sort()).toEqual(["CONFLICT", "OK"]);
   });
 
+  it("a form opened before a decision is refused, and sending the same item twice adds it once", async () => {
+    const send = () => submitResource(db, orgMember, article({ orgId: orgP, title: "Sent twice by accident" }));
+    const [first, second] = await Promise.all([send(), send()]);
+    expect(second.id).toBe(first.id);
+    const seen = await revision(first.id);
+    await decide(exec, first.id, { decision: "publish" });
+    const stale = { resourceId: first.id, revision: seen, title: "Edited while pending", description: article().description, category: "OTHER", body: article().body };
+    expect(await code(editResource(db, exec, stale))).toBe("CONFLICT");
+  });
+
   it("someone who left, or only views, can no longer change the organization's items", async () => {
     const [leaver, viewer] = await Promise.all(["leaver", "viewer"].map((n) => makeUser(db, `${n}@example.test`)));
     const org = await makeOrg(db, { name: "Relief R", members: [{ userId: leaver, role: "EDITOR" }, { userId: viewer, role: "VIEWER" }] });
