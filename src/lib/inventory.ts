@@ -27,6 +27,8 @@ export function readCategory(v: string): ItemCategory | null {
 }
 
 export const BARCODE_LABELS = ["unit", "case", "pallet"] as const;
+/** One form for comparing barcodes: a 12-digit UPC is the same code as its 13-digit EAN. */
+export const barcodeKey = (v: string) => v.trim().toLowerCase().replace(/^(\d{12})$/, "0$1");
 export const MAX_UNITS = 1_000_000;
 /** The most of one item a single checkout may hand out. */
 export const MAX_CHECKOUT_UNITS = 10_000;

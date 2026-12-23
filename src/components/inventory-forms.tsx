@@ -4,6 +4,7 @@ import {
   BARCODE_LABELS, IMPORT_FIELDS, IMPORT_FIELD_LABELS, ITEM_CATEGORIES, ITEM_CATEGORY_LABELS, MAX_UNITS, readCategory, type ImportField,
 } from "@/lib/inventory";
 import { ActionForm, type KeptAction } from "./action-form";
+import { BarcodeField } from "./barcode-scan";
 import { Field, FieldError, type KeptState } from "./forms";
 
 type Choice = { id: string; name: string };
@@ -59,7 +60,7 @@ export function ItemForm({ action, item }: { action: KeptAction; item?: ItemValu
               <Field label="Unit" name="unit" state={state} required maxLength={40} defaultValue={v("unit")} hint="What you count one of: bottle, kit, case." />
               <Field label="SKU (optional)" name="sku" state={state} maxLength={64} defaultValue={v("sku")} />
               <Field label="Low stock alert at (optional)" name="lowStockThreshold" state={state} {...whole} min={0} defaultValue={v("lowStockThreshold")} hint="0 turns the alert off." />
-              {!item && <Field label="Barcode for one unit (optional)" name="barcode" state={state} maxLength={128} defaultValue={v("barcode")} autoComplete="off" hint="Scan it or type it." />}
+              {!item && <BarcodeField label="Barcode for one unit (optional)" name="barcode" state={state} maxLength={128} defaultValue={v("barcode")} autoComplete="off" hint="Scan it or type it." />}
             </div>
           </>
         );
@@ -73,7 +74,7 @@ export function BarcodeForm({ action, unit }: { action: KeptAction; unit: string
     <ActionForm action={action} submit="Add barcode">
       {(state, v) => (
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Barcode" name="barcode" state={state} required maxLength={128} autoComplete="off" defaultValue={v("barcode")} />
+          <BarcodeField label="Barcode" name="barcode" state={state} required maxLength={128} autoComplete="off" defaultValue={v("barcode")} />
           <label className="field"><span>Printed on</span>
             <select className="input" name="label" defaultValue={v("label") || "case"}>
               {BARCODE_LABELS.map((l) => <option key={l} value={l}>one {l}</option>)}
