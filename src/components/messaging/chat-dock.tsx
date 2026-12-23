@@ -20,7 +20,7 @@ export function ChatDock() {
   const unread = useMessaging((s) => s.unreadTotal, 0);
   const windows = useMessaging((s) => s.windows, NO_WINDOWS);
   const minimized = useMessaging((s) => s.minimized, NO_MIN);
-  if (!store || pathname.startsWith("/messages")) return null;
+  if (!store || pathname.startsWith("/messages") || /\/counter$/.test(pathname)) return null;
 
   return (
     <div className="pointer-events-none fixed right-3 bottom-3 z-40 flex items-end gap-3 print:hidden">

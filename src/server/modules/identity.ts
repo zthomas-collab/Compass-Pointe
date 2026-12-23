@@ -188,7 +188,7 @@ async function registerTx(driver: Driver, input: RegistrationInput): Promise<{ o
   });
 }
 
-async function createSession(tx: Tx, userId: string, expiresAt?: Date): Promise<string> {
+export async function createSession(tx: Tx, userId: string, expiresAt?: Date): Promise<string> {
   const token = newToken();
   await tx.query(
     // A user with MFA enrolled gets a session that cannot be used until the second factor is verified.

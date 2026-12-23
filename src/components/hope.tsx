@@ -114,7 +114,7 @@ export function HopeDock({ orgs }: { orgs: Org[] }) {
   const fromPath = pathname.match(/^\/dashboard\/orgs\/([0-9a-f-]{36})/)?.[1];
   const [picked, setPicked] = useState<string | null>(null);
   const orgId = picked ?? (orgs.some((o) => o.id === fromPath) ? fromPath! : orgs[0]?.id);
-  if (!orgId || /\/hope$/.test(pathname)) return null;
+  if (!orgId || /\/(hope|counter)$/.test(pathname)) return null;
 
   return (
     <div className="fixed bottom-3 left-3 z-40 flex flex-col items-start gap-2 print:hidden">

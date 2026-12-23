@@ -19,6 +19,21 @@ Verification (org status) and operational authority (responder role) are indepen
 
 Trading Post: only active NONPROFIT organizations; ORG_ADMIN/EDITOR act, VIEWER reads; never public. Messaging: conversations belong to organizations; members read, ORG_ADMIN/EDITOR post; direct conversations only between two active VENDOR organizations; platform administrators have no read access. Full matrices: [design](superpowers/specs/2026-12-08-trading-post-and-messaging-design.md#access-matrix).
 
+## Team and inventory (migration 0026; tested in `tests/team.test.ts`, `tests/inventory.test.ts`, `tests/inventory-imports.test.ts`)
+
+Stock access is a grant (`org_inventory_grants`), separate from the member's role, given by an ORG_ADMIN at `/dashboard/orgs/[orgId]/team`.
+
+| Viewer | Team and invitations | Items and on-hand | Hand out | Checkouts | Receive, count, write off, move, import, full ledger |
+|---|---|---|---|---|---|
+| ORG_ADMIN of an approved organization, no grant | manage | ❌ (may grant themselves access) | ❌ | ❌ | ❌ |
+| Member with COUNTER | ❌ | ✅ | ✅ | own; undo within 15 minutes | ❌ |
+| Member with MANAGER | ❌ | ✅ | ✅ | all; void any time, with a reason | ✅ |
+| Member without a grant | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Any other organization, public | ❌ | ❌ | ❌ | ❌ | ❌ |
+| PLATFORM_ADMIN | ❌ | read (database policy; no screen yet) | ❌ | read | read |
+
+Balances change only through `inventory_transactions`, which nobody can edit or delete. Suspending the organization, ending the membership or revoking the grant ends access at the next request. A checkout stores household size and ZIP at most.
+
 ## Offers sent to an organization (migration 0017; tested in `tests/giving-db.test.ts`, `tests/org-offers.test.ts`)
 
 | Viewer | Offer and giver contact details | May act |

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getDriver } from "@/server/db";
+import { inventoryLevel } from "@/server/modules/inventory";
 import { listMyOrganizations } from "@/server/modules/organizations";
 import { listOrgSites } from "@/server/modules/sites";
 import { requireUser } from "@/server/session";
@@ -27,6 +28,8 @@ export default async function DashboardPage() {
   const [orgs, serviceTypes] = await Promise.all([listMyOrganizations(db, user.id), listServiceTypes(db)]);
   if (orgs.length === 0 && !user.countyAdmin && user.platformRoles.length === 0) redirect("/assistance");
   const sitesByOrg = await Promise.all(orgs.map((o) => (o.status === "APPROVED" ? listOrgSites(db, user.id, o.id) : Promise.resolve([]))));
+  const stockByOrg = await Promise.all(orgs.map((o) =>
+    (o.status === "APPROVED" && !o.publicationSuspended && o.membershipStatus === "ACTIVE" ? inventoryLevel(db, user.id, o.id) : null)));
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6">
@@ -62,6 +65,16 @@ export default async function DashboardPage() {
             <p className="mt-2 text-sm text-muted">{STATUS_TEXT[o.status]}</p>
             {o.status === "APPROVED" && (
               <>
+                {!o.publicationSuspended && o.membershipStatus === "ACTIVE" && (stockByOrg[i] || o.role === "ORG_ADMIN") && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold">Supplies and team</h3>
+                    <span className="flex flex-wrap gap-2">
+                      {o.role === "ORG_ADMIN" && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/team`}>Team</Link>}
+                      <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/inventory`}>Inventory</Link>
+                      {stockByOrg[i] && <Link className="btn btn-primary" href={`/dashboard/orgs/${o.id}/counter`}>Counter</Link>}
+                    </span>
+                  </div>
+                )}
                 <div className="mt-4 flex items-center justify-between gap-2">
                   <h3 className="font-semibold">Staging sites ({sites.length})</h3>
                   <span className="flex flex-wrap gap-2">

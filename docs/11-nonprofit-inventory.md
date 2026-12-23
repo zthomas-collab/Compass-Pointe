@@ -1,5 +1,9 @@
 # Nonprofit inventory and trading
 
+> **Superseded for inventory.** Stock, the ledger, imports and the counter were built differently: see
+> [the relief operations design](superpowers/specs/2026-12-23-relief-operations-architecture-design.md) and
+> [the build plan](superpowers/plans/2026-12-23-inventory-and-counter.md). Migration 0026 is what runs.
+
 Architecture proposal for the Next.js application, PostgreSQL and local PGlite.
 The examples describe future work. They do not install migrations or register routes.
 Preserve the existing Crisis Compass branding, navigation, layouts and components.
