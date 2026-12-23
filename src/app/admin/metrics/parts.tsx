@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { ITEM_CATEGORY_LABELS } from "@/lib/inventory";
-import { blankShareText, count, coverText, rateText } from "@/lib/metrics";
+import { blankShareText, count, coverText, MIN_GROUP, peopleText, rateText } from "@/lib/metrics";
 import { AppError } from "@/server/errors";
 import { isShort, type Cover, type Metrics, type UnitTotal, type Visits } from "@/server/modules/metrics";
 import { gateAdminError } from "../events/gate";
@@ -43,9 +43,9 @@ export function VisitTotals({ visits }: { visits: Visits }) {
   const blank = blankShareText(visits);
   return (
     <>
-      <Figures rows={[["Household visits", count(visits.visits)], ["People reached", count(visits.people)]]} />
+      <Figures rows={[["Household visits", count(visits.visits)], ["People reached", peopleText(visits.people)]]} />
       <p className="mt-2 text-sm text-muted">
-        One household can visit more than once. People reached adds up household sizes{blank ? `. ${blank}.` : "."}
+        One household can visit more than once. People reached adds up household sizes, and is shown from {MIN_GROUP} visits that gave one{blank ? `. ${blank}.` : "."}
       </p>
     </>
   );

@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { MIN_GROUP } from "@/lib/metrics";
 import { toCsv } from "@/lib/csv";
 import { sitrepRows, type SitrepSnapshot } from "@/lib/sitrep";
 import type { Driver, Tx } from "../db";
@@ -20,8 +19,8 @@ import { brandName, newToken, writeAudit } from "./shared";
 
 const createSchema = z.object({
   /** Chosen by the form, so sending it twice makes one report. */
-  id: z.string().uuid(),
-  event: z.enum(["all", "none"]).or(z.string().uuid()),
+  id: z.string().uuid().toLowerCase(),
+  event: z.enum(["all", "none"]).or(z.string().uuid().toLowerCase()),
   signerTitle: z.string().trim().min(1, "Enter your title").max(120),
 });
 
@@ -30,7 +29,7 @@ function snapshotOf(m: Metrics): SitrepSnapshot {
   return {
     asOf: m.asOf.toISOString(),
     scope: { event: m.event, name: m.eventName },
-    visits: { visits: m.visits.visits, sized: m.visits.sized, people: m.visits.sized >= MIN_GROUP ? m.visits.people : null },
+    visits: m.visits,
     totals: m.totals,
     cover: m.cover.map((c) => ({
       org: c.orgName, site: c.sitePublic ? c.siteName : "A site that isn't public", item: c.itemName, category: c.category, unit: c.unit,
@@ -50,6 +49,16 @@ async function alreadyMade(tx: Tx, userId: string, f: z.output<typeof createSche
     [f.id, userId, f.signerTitle, f.event]);
   if (d && !d.same) throw new AppError("CONFLICT", "This form was already used for another report. Reload the page and try again.");
   return Boolean(d);
+}
+
+/** Removes a PDF no report uses. A commit whose answer was lost may still have kept it, so the database is asked first. */
+async function discard(driver: Driver, store: ObjectStore, key: string): Promise<void> {
+  try {
+    const used = await runIn(driver, { kind: "system" }, (tx) => tx.query(`SELECT 1 FROM issued_documents WHERE storage_key = $1`, [key]));
+    if (!used.length) await store.delete(key);
+  } catch (err) {
+    console.error(JSON.stringify({ level: "error", action: "sitreps.discard", key, message: (err as Error).message }));
+  }
 }
 
 /** Returns the report's id. Sending the same form again, even at the same moment, returns the first report. */
@@ -81,7 +90,7 @@ export async function createSitrep(driver: Driver, store: ObjectStore, userId: s
   } catch (err) {
     throw fromDbError(err);
   } finally {
-    if (!saved) await store.delete(key).catch(() => undefined); // never leave orphaned bytes
+    if (!saved) await discard(driver, store, key);
   }
   return f.id;
 }

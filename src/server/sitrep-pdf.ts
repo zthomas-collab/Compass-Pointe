@@ -141,6 +141,7 @@ export async function sitrepPdf(s: SitrepSnapshot, meta: { brand: string; signer
     "Received and handed out are sums of the stock ledger for each unit of measure. Different units are never added together.",
     "On hand leaves out expired stock. It also reflects counts and write-offs, so it is not always received minus handed out.",
     `Per hour is what was handed out in the last ${BURN_WINDOW_HOURS} hours, divided by ${BURN_WINDOW_HOURS}, for each item at each site. Cover is on hand divided by that.`,
+    "Partners are the organizations that keep stock here. The CSV lists cover for every item and site, with less rounding.",
     "In good supply means above its low stock level, with no site under 48 hours of cover.",
     "Household visits leave out voided checkouts.",
     ...(s.scope.event === "all" ? [] : ["Received, handed out and visits cover only the activity named in the title. On hand and cover count all activity."]),

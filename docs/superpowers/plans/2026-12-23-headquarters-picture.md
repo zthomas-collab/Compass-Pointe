@@ -17,7 +17,7 @@
 - Burn rate = units distributed in the last 48 hours / 48, per item and site. Hours of cover = on hand / burn rate, "No recent use" when nothing went out.
 - "Household visits", never "households served". Voided checkouts are excluded.
 - Opening one partner, creating a report and downloading one are each audited.
-- Exports name only public sites (`docs/03-access-matrix.md`: restricted sites are never exported). People reached appears only as a report total, and only from 10 or more visits with a size.
+- Exports name only public sites (`docs/03-access-matrix.md`: restricted sites are never exported). People reached is shown, on screen and in reports, only from 10 or more visits with a size.
 - Volunteer hours and gift values are Phase 5: absent, not zero.
 
 ## Where the design left a choice
@@ -31,6 +31,7 @@
 | "Inventory health" with several sites | Item is above its alert level and no site is under 48 hours | One full warehouse should not hide an empty counter |
 | `Case` and `case` | One unit | Units are typed by hand. `case` and `cases` stay apart: nothing guesses |
 | Where does the CSV download live? | `GET /api/documents/:id?format=csv` | The design has one route per document |
+| Which partners are compared | Organizations that keep stock here | One without items has nothing to compare |
 | Verification code | Stored, not printed | `/verify` is Phase 5 |
 
 ## Review focus

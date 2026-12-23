@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-postgis", "pg", "pdfkit", "sharp"],
   // Site photos up to 5 MB plus multipart overhead.
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
-  outputFileTracingIncludes: { "/**": ["./db/migrations/**", "./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans{,-Bold}.ttf"] },
+  outputFileTracingIncludes: { "/**": ["./db/migrations/**", "./node_modules/dejavu-fonts-ttf/ttf/DejaVuSans{,-Bold}.ttf", "./node_modules/dejavu-fonts-ttf/LICENSE"] },
   async redirects() {
     return [
       // "Black Book" was renamed to "Contacts".

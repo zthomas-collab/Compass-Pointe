@@ -124,7 +124,7 @@ describe("totals", () => {
     expect(cell(m, "WATER", "bottle")).toEqual({ category: "WATER", unit: "bottle", received: 1207, distributed: 112, onHand: 1078, expired: 7 });
     expect(cell(m, "WATER", "case")).toMatchObject({ received: 9, distributed: 12, onHand: 0 });
     expect(cell(m, "FOOD", "bag")).toMatchObject({ received: 40, distributed: 4, onHand: 36 });
-    expect(m.visits).toEqual({ visits: 5, people: 6, sized: 2 });
+    expect(m.visits).toEqual({ visits: 5, people: null, sized: 2 });
     expect(m.partners.reduce((n, p) => n + p.visits, 0)).toBe(5);
     expect(m.byEvent.reduce((n, e) => n + e.visits, 0)).toBe(5);
   });
@@ -135,9 +135,33 @@ describe("totals", () => {
     expect(cell(daily, "WATER", "bottle")).toMatchObject({ received: 1007, distributed: 54, onHand: 1078 });
     expect([flood.visits.visits, daily.visits.visits]).toEqual([2, 3]);
     expect([flood.eventName, daily.eventName]).toEqual(["[TEST] Flood", "Day-to-day"]);
+    expect((await getMetrics(db, hq, { event: eventId.toUpperCase() })).totals).toEqual(flood.totals);
     expect(flood.cover).toEqual(all.cover);
     expect(await code(getMetrics(db, hq, { event: randomUUID() }))).toBe("NOT_FOUND");
     expect(await code(getMetrics(db, hq, { event: "x' OR 1=1" }))).toBe("VALIDATION");
+  });
+});
+
+describe("people reached", () => {
+  it("needs 10 visits with a household size, in every total that shows it", async () => {
+    const own = await freshDb();
+    try {
+      const [admin, m] = [await makeUser(own, "p-hq@example.test"), await makeUser(own, "p-m@example.test")];
+      await grantRole(own, admin, "PLATFORM_ADMIN");
+      const org = await makeOrg(own, { name: "People", members: [{ userId: m, role: "ORG_ADMIN" }] });
+      await grantInventory(own, org, m, "MANAGER");
+      const s = await siteAt(own, m, org, "28801");
+      const item = await createItem(own, m, org, newItem({}));
+      await receiveStock(own, m, org, item, { siteId: s, quantity: 50 });
+      const shown = async () => { const r = await getMetrics(own, admin); return [r.visits.people, r.partners[0].people, r.byEvent[0].people]; };
+      for (let i = 0; i < 9; i++) await handOut(own, m, org, cart(s, [[item, 1]], { household: { size: 3, zip: null } }));
+      await handOut(own, m, org, cart(s, [[item, 1]]));
+      expect(await shown()).toEqual([null, null, null]);
+      await handOut(own, m, org, cart(s, [[item, 1]], { household: { size: 4, zip: null } }));
+      expect(await shown()).toEqual([31, 31, 31]);
+    } finally {
+      await own.close();
+    }
   });
 });
 

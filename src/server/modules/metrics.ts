@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ITEM_CATEGORIES, type ItemCategory } from "@/lib/inventory";
-import { BURN_WINDOW_HOURS } from "@/lib/metrics";
+import { BURN_WINDOW_HOURS, MIN_GROUP } from "@/lib/metrics";
 import type { Driver } from "../db";
 import { runIn } from "../db/context";
 import { AppError } from "../errors";
@@ -18,7 +18,7 @@ import { writeAudit } from "./shared";
  * totals. It runs as the viewer: row-level security lets only platform administrators see every organization.
  */
 
-const uuid = z.string().uuid();
+const uuid = z.string().uuid().toLowerCase();
 const blank = z.literal("").transform(() => undefined);
 const filterSchema = z.object({
   /** "all", "none" for day-to-day work outside any disaster, or a disaster's id. Limits received, handed out and visits only. */
@@ -31,7 +31,7 @@ export type UnitTotal = {
   /** On hand can be handed out; expired cannot. Together they are the ledger's balance. */
   onHand: number; expired: number;
 };
-export type Visits = { visits: number; /** Sum of household sizes, where given. */ people: number; /** Visits with a size. */ sized: number };
+export type Visits = { visits: number; /** Sum of household sizes, where given. null: too few to show without revealing a household. */ people: number | null; /** Visits with a size. */ sized: number };
 export type Cover = {
   orgId: string; orgName: string; siteId: string; siteName: string; sitePublic: boolean; itemId: string; itemName: string; category: ItemCategory; unit: string;
   onHand: number; perHour: number; /** null: nothing handed out in the window. */ hours: number | null;
@@ -113,8 +113,12 @@ class Units {
   }
 }
 
-const sumVisits = (rows: Visits[]): Visits => rows.reduce<Visits>(
-  (a, v) => ({ visits: a.visits + v.visits, people: a.people + v.people, sized: a.sized + v.sized }), { visits: 0, people: 0, sized: 0 });
+// shortcut: hides one small group, not one worked out by subtracting groups; add complementary suppression if reports go beyond headquarters.
+function sumVisits(rows: Facts["visits"]): Visits {
+  const sum = (k: "visits" | "people" | "sized") => rows.reduce((n, v) => n + v[k], 0);
+  const sized = sum("sized");
+  return { visits: sum("visits"), people: sized >= MIN_GROUP ? sum("people") : null, sized };
+}
 
 function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();

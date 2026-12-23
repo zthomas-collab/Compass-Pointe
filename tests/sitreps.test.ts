@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseCsv, toCsv } from "@/lib/csv";
 import type { SitrepSnapshot } from "@/lib/sitrep";
-import { createDriver, type Driver } from "@/server/db";
+import { createDriver, type Driver, type Tx } from "@/server/db";
 import { runIn } from "@/server/db/context";
 import { migrate } from "@/server/db/migrate";
 import { checkout } from "@/server/modules/distributions";
@@ -115,6 +115,29 @@ describe("a report", () => {
     expect(await code(createSitrep(db, w.store, w.hq, form({ event: randomUUID() })))).toBe("NOT_FOUND");
   });
 
+  it("keeps its PDF when the answer to the commit is lost, and removes it when nothing was saved", async () => {
+    // Fails after the insert's transaction has committed, or before it starts.
+    const failing = (when: "after" | "before"): Driver => ({
+      ...db,
+      transaction: async <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => {
+        let insert = false;
+        const out = await db.transaction(async (tx) => fn({ ...tx, query: (async (sql: string, params?: unknown[]) => {
+          if (sql.includes("INSERT INTO issued_documents")) { insert = true; if (when === "before") throw new Error("connection lost"); }
+          return tx.query(sql, params);
+        }) as typeof tx.query }));
+        if (insert) throw new Error("connection lost");
+        return out;
+      },
+    });
+    const before = w.files().length;
+    const f = form();
+    expect(await code(createSitrep(failing("before"), w.store, w.hq, f))).not.toBe("OK");
+    expect(w.files()).toHaveLength(before);
+    expect(await code(createSitrep(failing("after"), w.store, w.hq, f))).not.toBe("OK");
+    expect(await createSitrep(db, w.store, w.hq, f)).toBe(f.id);
+    expect((await readDocument(db, w.store, w.hq, f.id, "pdf")).bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
   it("is refused if the stored file was changed", async () => {
     const id = await createSitrep(db, w.store, w.hq, form());
     await sys(`UPDATE issued_documents SET sha256 = repeat('0', 64) WHERE id = $1`, [id]);
@@ -130,6 +153,10 @@ describe("a report", () => {
     const seen = (userId: string) => runIn(db, { kind: "viewer", userId }, (tx) => tx.query(`SELECT 1 FROM issued_documents`));
     expect(await seen(w.manager)).toHaveLength(0);
     expect((await seen(w.hq)).length).toBeGreaterThan(0);
+    const other = await makeUser(db, "s-hq2@example.test");
+    await grantRole(db, other, "PLATFORM_ADMIN");
+    const theirs = await createSitrep(db, w.store, other, form());
+    expect((await listSitreps(db, w.hq)).map((r) => r.id)).toContain(theirs);
     expect(await code(runIn(db, { kind: "viewer", userId: w.hq }, (tx) => tx.query(`DELETE FROM issued_documents`)))).toBe("42501");
     await readDocument(db, w.store, w.hq, id, "pdf");
     await readDocument(db, w.store, w.hq, id, "csv");

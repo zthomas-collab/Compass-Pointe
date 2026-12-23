@@ -1,8 +1,9 @@
 /** Client-safe headquarters metric constants and wording: shared by the pages, the CSV and the PDF. */
 export const BURN_WINDOW_HOURS = 48;
-/** Household size leaves an organization only as a total over at least this many visits. */
+/** People reached is shown only as a total over at least this many visits. */
 export const MIN_GROUP = 10;
 
+export const peopleText = (people: number | null) => (people === null ? "Not shown" : count(people));
 export const count = (n: number) => n.toLocaleString("en-US");
 
 /** 0.02 -> "0.02", 2.5 -> "2.5", 1200 -> "1,200". */

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ITEM_CATEGORY_LABELS, whenText, type ItemCategory } from "@/lib/inventory";
-import { count, unitsText } from "@/lib/metrics";
+import { count, peopleText, unitsText } from "@/lib/metrics";
 import { getDriver } from "@/server/db";
 import { getMetrics, isShort, type Metrics, type UnitTotal } from "@/server/modules/metrics";
 import { requireUser } from "@/server/session";
@@ -56,7 +56,7 @@ export default async function MetricsPage({ searchParams }: { searchParams: Prom
 
       <section className="card mt-4 p-4" aria-labelledby="partners">
         <h2 id="partners" className="text-xl">Partners ({m.partners.length})</h2>
-        <p className="mt-1 text-sm text-muted">In good supply: above its low stock level, with no site under 48 hours of cover.</p>
+        <p className="mt-1 text-sm text-muted">Organizations that keep stock here. In good supply: above its low stock level, with no site under 48 hours of cover.</p>
         {m.partners.length === 0 ? <p className="mt-2 text-sm text-muted">No organization keeps stock here yet.</p> : (
           <ul className="mt-2 divide-y divide-line">
             {m.partners.map((p) => (
@@ -85,7 +85,7 @@ export default async function MetricsPage({ searchParams }: { searchParams: Prom
               {m.byEvent.map((e) => (
                 <li key={e.id ?? "none"} className="py-3">
                   <h3 className="font-semibold break-words">{e.name} {e.status === "CLOSED" && <span className="badge tone-muted">Closed</span>}</h3>
-                  <Figures rows={[["Household visits", count(e.visits)], ["People reached", count(e.people)]]} />
+                  <Figures rows={[["Household visits", count(e.visits)], ["People reached", peopleText(e.people)]]} />
                   <UnitTotals totals={e.totals} stock={false} />
                 </li>
               ))}

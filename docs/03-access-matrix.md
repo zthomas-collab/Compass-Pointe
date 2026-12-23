@@ -54,7 +54,7 @@ The device keeps the counter page and last known stock until nobody is signed in
 | PLATFORM_ADMIN with MFA | read | read; every view is audited (`METRICS_ORG_VIEWED`) | ✅; audited (`SITREP_CREATED`, `SITREP_DOWNLOADED`) |
 | Everyone else, including county administrators and the organizations themselves | ❌ | ❌ | ❌ |
 
-Headquarters changes no stock. A report leaves the platform, so it never names a site that isn't public, and it shows people reached only as one total, from 10 or more visits that gave a household size. CSV cells that a spreadsheet would run as a formula are exported as text.
+Headquarters changes no stock. A report leaves the platform, so it never names a site that isn't public, and it shows people reached only as one total. There and on the dashboard, people reached needs 10 or more visits that gave a household size. CSV cells that a spreadsheet would run as a formula are exported as text.
 
 ## Email confirmation (tested in `tests/email-verification.test.ts`)
 

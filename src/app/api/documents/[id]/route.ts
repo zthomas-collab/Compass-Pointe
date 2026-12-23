@@ -14,6 +14,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const user = await getCurrentUser();
   const refuse = (status: number, headers: Record<string, string> = {}) => new NextResponse(null, { status, headers: { "Cache-Control": "no-store", ...headers } });
   if (!user) return refuse(401);
+  // A link on another site must not put a download in this administrator's audit trail.
+  if (req.headers.get("sec-fetch-site") === "cross-site") return refuse(403);
   const rl = rateLimit(`document:${user.id}`, 60, 60_000);
   if (!rl.ok) return refuse(429, { "Retry-After": String(rl.retryAfterSec) });
   try {

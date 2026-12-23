@@ -27,7 +27,7 @@ export default async function SitrepsPage({ searchParams }: { searchParams: Prom
       <Link href="/admin" className="text-sm text-brand underline">← Administration</Link>
       <h1 className="mt-2 text-2xl font-bold">Situation reports</h1>
       <p className="mt-1 text-sm text-muted">
-        A report keeps the <Link className="underline" href="/admin/metrics">headquarters numbers</Link> as they are when you create it. The PDF and the CSV always match.
+        A report keeps the <Link className="underline" href="/admin/metrics">headquarters numbers</Link> as they are when you create it. The PDF is a summary; the CSV lists cover for every item and site, from the same numbers.
       </p>
       {created && reports.some((r) => r.id === created) && (
         <p role="status" className="mt-3 rounded-md bg-ok-bg p-3 text-sm text-ok">Report created. Download it below.</p>
