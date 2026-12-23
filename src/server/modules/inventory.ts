@@ -60,7 +60,7 @@ export async function readInventory<T>(driver: Driver, userId: string, orgId: st
   return runIn(driver, { kind: "viewer", userId }, fn);
 }
 
-async function writeInventory<T>(driver: Driver, userId: string, orgId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function writeInventory<T>(driver: Driver, userId: string, orgId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   try {
     return await runIn(driver, { kind: "system" }, async (tx) => {
       await assertInventory(tx, userId, orgId, "MANAGER");
@@ -89,15 +89,17 @@ export async function assertOpenEvent(tx: Tx, eventId: string | null): Promise<v
 export type LedgerEntry = {
   orgId: string; lotId: string; type: "INBOUND" | "OUTBOUND_POS" | "TRANSFER" | "SHRINKAGE" | "ADJUSTMENT"; quantity: number;
   operationId: string; actorId: string; eventId?: string | null; distributionId?: string; importId?: string; reversesId?: string; reason?: string | null;
+  /** When it happened, if that is not now (a checkout made offline). */
+  occurredAt?: Date | null;
 };
 
 /** The only place stock changes. Callers posting to several lots go in lot id order, so two actions cannot deadlock. */
 export async function postLedger(tx: Tx, e: LedgerEntry): Promise<void> {
   await tx.query(
-    `INSERT INTO inventory_transactions (org_id, lot_id, type, quantity, event_id, distribution_id, import_id, operation_id, reverses_id, reason, actor_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    `INSERT INTO inventory_transactions (org_id, lot_id, type, quantity, event_id, distribution_id, import_id, operation_id, reverses_id, reason, actor_user_id, occurred_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::timestamptz, now()))`,
     [e.orgId, e.lotId, e.type, e.quantity, e.eventId ?? null, e.distributionId ?? null, e.importId ?? null, e.operationId,
-      e.reversesId ?? null, e.reason ?? null, e.actorId]);
+      e.reversesId ?? null, e.reason ?? null, e.actorId, e.occurredAt ?? null]);
 }
 
 export type LotKey = { itemId: string; siteId: string; lotNumber: string | null; expirationDate: string | null; donorSource: string | null };

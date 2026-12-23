@@ -152,6 +152,14 @@ export function VoidForm({ action }: { action: KeptAction }) {
   );
 }
 
+export function DeclineForm({ action }: { action: KeptAction }) {
+  return (
+    <ActionForm action={action} submit="Decline this checkout" tone="btn-danger">
+      {(state, v) => <Field label="Reason" name="reason" state={state} required minLength={3} maxLength={500} defaultValue={v("reason")} hint="It will not be recorded, and stock stays as it is." />}
+    </ActionForm>
+  );
+}
+
 export function UploadForm({ action, sites, events }: { action: KeptAction; sites: Choice[]; events: Choice[] }) {
   return (
     <ActionForm action={action} submit="Upload and check" tone="btn-primary">

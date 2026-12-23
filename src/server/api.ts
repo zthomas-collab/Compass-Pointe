@@ -59,12 +59,12 @@ export function sameOrigin(req: NextRequest): boolean {
 const MAX_JSON_BYTES = 32 * 1024;
 
 /** Reads a small JSON body. Anything else is a validation error. */
-export async function readJson(req: NextRequest): Promise<Record<string, unknown>> {
+export async function readJson(req: NextRequest, maxBytes = MAX_JSON_BYTES): Promise<Record<string, unknown>> {
   if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) {
     throw new AppError("VALIDATION", "Send JSON.");
   }
   const text = await req.text();
-  if (text.length > MAX_JSON_BYTES) throw new AppError("VALIDATION", "Request too large.");
+  if (text.length > maxBytes) throw new AppError("VALIDATION", "Request too large.");
   try {
     const v: unknown = text ? JSON.parse(text) : {};
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error();
