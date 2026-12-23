@@ -166,7 +166,7 @@ export function UploadForm({ action, sites, events }: { action: KeptAction; site
     <ActionForm action={action} submit="Upload and check" tone="btn-primary">
       {(state, v) => (
         <>
-          <Field label="CSV file" name="file" type="file" accept=".csv,text/csv" state={state} required hint="Up to 1,000 rows and 2 MB. From Excel: File, Save As, CSV." />
+          <Field label="File" name="file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" state={state} required hint="A .csv or .xlsx file, up to 1,000 rows and 2 MB." />
           <div className="grid gap-4 sm:grid-cols-2">
             <SiteSelect state={state} sites={sites} value={v("siteId")} label="Where the stock is" />
             <EventSelect state={state} events={events} value={v("eventId")} />

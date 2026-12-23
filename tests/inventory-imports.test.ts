@@ -3,17 +3,18 @@ import { parseCsv } from "@/lib/csv";
 import type { Driver } from "@/server/db";
 import { addBarcode, createItem, getItem, listInventory } from "@/server/modules/inventory";
 import {
-  commitImport, discardImport, editImportRow, getImport, mapImport, readDay, skipFlagged, stageCsv, type ImportRow,
+  commitImport, discardImport, editImportRow, getImport, mapImport, readDay, skipFlagged, stageFile, type ImportRow,
 } from "@/server/modules/inventory-imports";
 import { freshDb } from "./helpers/db";
 import { grantInventory, makeOrg, makeUser, siteAt } from "./helpers/fixtures";
+import { workbook, zip } from "./helpers/xlsx";
 
-/** CSV import: parse, stage, review, commit (migration 0026). */
+/** CSV and Excel import: parse, stage, review, commit (migration 0026). */
 
 let db: Driver;
 let org: string, site: string, manager: string, counter: string, waterId: string;
 const code = (p: Promise<unknown>) => p.then(() => "OK", (e) => (e as { code?: string }).code ?? "ERR");
-const stage = (csv: string | Buffer, who = manager) => stageCsv(db, who, org, { siteId: site, eventId: "", bytes: Buffer.from(csv as string) });
+const stage = (csv: string | Buffer, who = manager) => stageFile(db, who, org, { siteId: site, eventId: "", bytes: Buffer.from(csv as string) });
 const detail = (id: string) => getImport(db, manager, org, id);
 const edit = (id: string, r: ImportRow, over: Record<string, unknown>) => editImportRow(db, manager, org, id, { row: r.row, choice: "NEW_ITEM", ...r.data, ...over });
 const stock = async () => Object.fromEntries((await listInventory(db, manager, org)).map((i) => [i.name, i.onHand]));
@@ -42,6 +43,21 @@ it("reads real dates only", () => {
 });
 
 describe("import", () => {
+  it("takes an Excel file through the same review", async () => {
+    const text = (v: string) => `<c t="inlineStr"><is><t>${v}</t></is></c>`;
+    const id = await stage(zip(workbook({
+      formats: { 164: "mmm-yy" }, xfs: [0, 14, 164],
+      rows: `<row>${["Item", "Qty", "Unit", "Exp Date"].map(text).join("")}</row>
+        <row>${text("Baby food")}<c><v>12</v></c>${text("jar")}<c s="1"><v>73050</v></c></row>
+        <row>${text("Rice")}<c><v>3</v></c>${text("bag")}<c s="2"><v>73050</v></c></row>`,
+    })));
+    const d = await detail(id);
+    expect(d.rows.map((r) => [r.row, r.data.name, r.data.quantity, r.data.expirationDate, r.flags])).toEqual([
+      [3, "Rice", "3", "2099-12", ["BAD_DATE"]], [2, "Baby food", "12", "2099-12-31", []], // what needs a person comes first
+    ]);
+    await discardImport(db, manager, org, id);
+  });
+
   it("matches columns, joins rows for one item, and commits once", async () => {
     const id = await stage("Item Name,Qty,UOM,Lot #,Exp Date,Donor,UPC\nHygiene kit,\"1,000\",kit,A,12/31/2099,Red Cross,555\nHygiene kit,20,kit,B,,Red Cross,555\n,30,,,,,0111\n");
     const d = await detail(id);
@@ -117,6 +133,7 @@ describe("import", () => {
   it("is for managers, and explains files it can't read", async () => {
     expect(await code(stage("name,qty\nA,1", counter))).toBe("FORBIDDEN");
     expect(await code(stage("PK\u0003\u0004 a workbook"))).toBe("VALIDATION");
+    expect(await code(stage(Buffer.from("d0cf11e0a1b11ae1", "hex")))).toBe("VALIDATION");
     expect(await code(stage("name,qty"))).toBe("VALIDATION");
     const latin = await stage(Buffer.from("name,qty,unit\nPi\xf1ata,1,each", "latin1"));
     expect((await detail(latin)).rows[0].data.name).toBe("Piñata");

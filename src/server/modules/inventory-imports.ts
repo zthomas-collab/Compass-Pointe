@@ -7,16 +7,17 @@ import {
 import type { Driver, Tx } from "../db";
 import { runIn } from "../db/context";
 import { AppError, fromDbError } from "../errors";
+import { isOldOffice, isZip, readXlsx } from "../xlsx";
 import { parseOrThrow } from "./identity";
 import { assertInventory, assertOpenEvent, assertSite, findOrCreateLot, insertItem, isDay, postLedger, readInventory, TODAY } from "./inventory";
 import { writeAudit } from "./shared";
 
 /**
- * Importing stock from a CSV (migration 0026): stage the file, match its columns, review what needs a person, commit.
+ * Importing stock from a CSV or Excel file (migration 0026): stage the file, match its columns, review what needs a person, commit.
  * Nothing changes stock until the commit, which adds every row or none, once. Inventory managers only.
  */
 
-export const MAX_CSV_BYTES = 2 * 1024 * 1024;
+export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 const uuid = z.string().uuid();
 type Data = Record<ImportField, string>;
 type Decision = "NEW_ITEM" | "ADD_TO_ITEM" | "SKIP";
@@ -133,10 +134,10 @@ async function saveRows(tx: Tx, importId: string, rows: StoredRow[]): Promise<vo
 }
 
 function decode(bytes: Buffer): string {
-  if (bytes.length > MAX_CSV_BYTES) throw new AppError("VALIDATION", "Files must be 2 MB or smaller.", { file: ["Too large"] });
-  if (bytes.subarray(0, 2).toString("latin1") === "PK" || bytes.includes(0)) {
-    throw new AppError("VALIDATION", "That isn't a CSV file. In Excel, choose File, Save As, then CSV.", { file: ["Save it as CSV first"] });
+  if (isOldOffice(bytes)) {
+    throw new AppError("VALIDATION", "This is an older Excel file or it has a password. Save it as an Excel Workbook (.xlsx) without a password, then upload it.", { file: ["Save it as .xlsx first"] });
   }
+  if (bytes.includes(0)) throw new AppError("VALIDATION", "That isn't a CSV or Excel file.", { file: ["Choose a .csv or .xlsx file"] });
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -168,11 +169,13 @@ async function lockStaged(tx: Tx, orgId: string, importId: string): Promise<Stor
   return r[0];
 }
 
-export async function stageCsv(driver: Driver, userId: string, orgId: string, input: { siteId: unknown; eventId: unknown; bytes: Buffer }): Promise<string> {
+export async function stageFile(driver: Driver, userId: string, orgId: string, input: { siteId: unknown; eventId: unknown; bytes: Buffer }): Promise<string> {
   const t = parseOrThrow(z.object({ siteId: uuid, eventId: uuid.nullable() }), { siteId: input.siteId, eventId: input.eventId || null });
+  if (input.bytes.length > MAX_IMPORT_BYTES) throw new AppError("VALIDATION", "Files must be 2 MB or smaller.", { file: ["Too large"] });
+  const excel = isZip(input.bytes);
   let table: string[][];
   try {
-    table = parseCsv(decode(input.bytes));
+    table = excel ? readXlsx(input.bytes) : parseCsv(decode(input.bytes));
   } catch (err) {
     if (err instanceof AppError) throw err;
     throw new AppError("VALIDATION", "The file has a quotation mark that is never closed.", { file: ["Can't be read"] });
@@ -187,8 +190,8 @@ export async function stageCsv(driver: Driver, userId: string, orgId: string, in
     await assertSite(tx, orgId, t.siteId);
     await assertOpenEvent(tx, t.eventId);
     const r = await tx.query<{ id: string }>(
-      `INSERT INTO inventory_imports (org_id, site_id, event_id, source, file_sha256, mapping, created_by) VALUES ($1, $2, $3, 'CSV', $4, $5::jsonb, $6) RETURNING id`,
-      [orgId, t.siteId, t.eventId, createHash("sha256").update(input.bytes).digest("hex"), JSON.stringify({ headers, columns }), userId]);
+      `INSERT INTO inventory_imports (org_id, site_id, event_id, source, file_sha256, mapping, created_by) VALUES ($1, $2, $3, $7, $4, $5::jsonb, $6) RETURNING id`,
+      [orgId, t.siteId, t.eventId, createHash("sha256").update(input.bytes).digest("hex"), JSON.stringify({ headers, columns }), userId, excel ? "XLSX" : "CSV"]);
     // Row numbers match what the person sees in the spreadsheet: the heading is row 1.
     await saveRows(tx, r[0].id, checkAll(table.slice(1).map((raw, i) => ({ row_number: i + 2, raw })), columns, await loadContext(tx, orgId)));
     return r[0].id;

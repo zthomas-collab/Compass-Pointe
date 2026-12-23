@@ -10,7 +10,7 @@ import { decideHeld, markShortfallChecked, voidDistribution } from "@/server/mod
 import {
   addBarcode, countLot, createItem, receiveStock, removeBarcode, setItemArchived, transferLot, updateItem, writeOffLot,
 } from "@/server/modules/inventory";
-import { commitImport, discardImport, editImportRow, mapImport, MAX_CSV_BYTES, skipFlagged, stageCsv } from "@/server/modules/inventory-imports";
+import { commitImport, discardImport, editImportRow, mapImport, MAX_IMPORT_BYTES, skipFlagged, stageFile } from "@/server/modules/inventory-imports";
 import { requireUser } from "@/server/session";
 
 const fields = (form: FormData) => Object.fromEntries(form.entries());
@@ -112,9 +112,9 @@ export async function uploadImportAction(orgId: string, _prev: KeptState, form: 
   let id = "";
   const state = await run(form, `/dashboard/orgs/${orgId}/inventory/import`, async (db, userId) => {
     const file = form.get("file");
-    if (!(file instanceof File) || !file.size) return { error: "Choose a CSV file.", fieldErrors: { file: ["Choose a file"] }, values: await keptValues(form) };
-    if (file.size > MAX_CSV_BYTES) return { error: "Files must be 2 MB or smaller.", fieldErrors: { file: ["Too large"] }, values: await keptValues(form) };
-    id = await stageCsv(db, userId, orgId, { siteId: form.get("siteId"), eventId: form.get("eventId"), bytes: Buffer.from(await file.arrayBuffer()) });
+    if (!(file instanceof File) || !file.size) return { error: "Choose a CSV or Excel file.", fieldErrors: { file: ["Choose a file"] }, values: await keptValues(form) };
+    if (file.size > MAX_IMPORT_BYTES) return { error: "Files must be 2 MB or smaller.", fieldErrors: { file: ["Too large"] }, values: await keptValues(form) };
+    id = await stageFile(db, userId, orgId, { siteId: form.get("siteId"), eventId: form.get("eventId"), bytes: Buffer.from(await file.arrayBuffer()) });
     return "Uploaded.";
   });
   if (!id) return state;
