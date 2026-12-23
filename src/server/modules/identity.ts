@@ -4,7 +4,7 @@ import { runIn } from "../db/context";
 import { AppError, fromDbError } from "../errors";
 import { ORG_TYPES } from "@/lib/domain";
 import { dummyHash, hashPassword, passwordSchema, verifyPassword } from "../password";
-import { hashToken, newToken, writeAudit } from "./shared";
+import { appBaseUrl, brandName, enqueueEmail, hashToken, newToken, writeAudit } from "./shared";
 
 /**
  * Identity module: email + password sign-in and server-side sessions.
@@ -283,7 +283,49 @@ export async function registerPublicAccount(driver: Driver, raw: unknown): Promi
     );
     const userId = rows[0].id;
     await writeAudit(tx, { actorUserId: userId, action: "PUBLIC_ACCOUNT_REGISTERED", subjectType: "user", subjectId: userId });
+    await queueConfirmation(tx, userId, input.email);
     return { sessionToken: await createSession(tx, userId), userId };
+  });
+}
+
+const CONFIRM_DAYS = 3;
+
+/** Emails a link that proves the address. Earlier links stop working. */
+async function queueConfirmation(tx: Tx, userId: string, email: string): Promise<void> {
+  const token = newToken();
+  await tx.query(`UPDATE auth_tokens SET consumed_at = now() WHERE user_id = $1 AND purpose = 'EMAIL_CONFIRM' AND consumed_at IS NULL`, [userId]);
+  await tx.query(
+    `INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES ($1, 'EMAIL_CONFIRM', $2, now() + make_interval(days => $3))`,
+    [userId, hashToken(token), CONFIRM_DAYS]);
+  await enqueueEmail(tx, {
+    kind: "EMAIL_CONFIRM", to: email, subject: `Confirm your email for ${brandName()}`,
+    body: `Someone created a ${brandName()} account with this address. If it was you, open this link and press the button to confirm it:\n\n${appBaseUrl()}/auth/confirm?token=${token}\n\nThe link works for ${CONFIRM_DAYS} days. If it wasn't you, ignore this email.`,
+  });
+}
+
+export async function sendEmailConfirmation(driver: Driver, userId: string): Promise<void> {
+  await runIn(driver, { kind: "system" }, async (tx) => {
+    const u = await tx.query<{ email: string; verified: boolean }>(
+      `SELECT email, email_verified_at IS NOT NULL AS verified FROM users WHERE id = $1 AND status = 'ACTIVE' FOR UPDATE`, [userId]);
+    if (!u.length) throw new AppError("NOT_FOUND", "Account not found.");
+    if (u[0].verified) throw new AppError("CONFLICT", "Your email is already confirmed.");
+    await queueConfirmation(tx, userId, u[0].email);
+  });
+}
+
+/** Confirms the signed-in person's address with the token from their email. */
+export async function confirmEmail(driver: Driver, userId: string, token: string): Promise<void> {
+  await runIn(driver, { kind: "system" }, async (tx) => {
+    const u = await tx.query<{ verified: boolean }>(`SELECT email_verified_at IS NOT NULL AS verified FROM users WHERE id = $1 AND status = 'ACTIVE' FOR UPDATE`, [userId]);
+    if (u[0]?.verified) return;
+    const used = await tx.query(
+      `UPDATE auth_tokens SET consumed_at = now()
+        WHERE token_hash = $1 AND user_id = $2 AND purpose = 'EMAIL_CONFIRM' AND consumed_at IS NULL AND expires_at > now() RETURNING 1`, [hashToken(token), userId]);
+    if (!used.length) {
+      throw new AppError("VALIDATION", "This link doesn't work for your account. It may be old, or a newer one was sent. You can get a new link on the Security page.");
+    }
+    await tx.query(`UPDATE users SET email_verified_at = now() WHERE id = $1`, [userId]);
+    await writeAudit(tx, { actorUserId: userId, action: "EMAIL_CONFIRMED", subjectType: "user", subjectId: userId });
   });
 }
 
@@ -364,6 +406,7 @@ export type SessionUser = {
   id: string;
   email: string;
   displayName: string;
+  emailVerified: boolean;
   mfaEnrolled: boolean;
   platformRoles: string[];
   /** True when the user holds at least one active county administrator assignment. */
@@ -375,12 +418,12 @@ export type SessionUser = {
 export async function resolveSession(driver: Driver, sessionToken: string | undefined): Promise<SessionUser | null> {
   if (!sessionToken || sessionToken.length > 200) return null;
   return runIn(driver, { kind: "system" }, async (tx) => {
-    const rows = await tx.query<{ id: string; email: string; display_name: string; mfa_enrolled_at: Date | null; mfa_verified_at: Date | null }>(
+    const rows = await tx.query<{ id: string; email: string; display_name: string; email_verified: boolean; mfa_enrolled_at: Date | null; mfa_verified_at: Date | null }>(
       `UPDATE sessions s SET last_seen_at = now()
          FROM users u
         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
           AND u.id = s.user_id AND u.status = 'ACTIVE'
-       RETURNING u.id, u.email, u.display_name, u.mfa_enrolled_at, s.mfa_verified_at`,
+       RETURNING u.id, u.email, u.display_name, u.email_verified_at IS NOT NULL AS email_verified, u.mfa_enrolled_at, s.mfa_verified_at`,
       [hashToken(sessionToken)],
     );
     if (!rows.length) return null;
@@ -398,6 +441,7 @@ export async function resolveSession(driver: Driver, sessionToken: string | unde
       id: rows[0].id,
       email: rows[0].email,
       displayName: rows[0].display_name,
+      emailVerified: rows[0].email_verified,
       mfaEnrolled: rows[0].mfa_enrolled_at !== null,
       platformRoles: roles.map((r) => r.role),
       countyAdmin: (counties[0]?.n ?? 0) > 0,

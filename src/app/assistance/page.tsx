@@ -18,6 +18,12 @@ export default async function AssistanceHome() {
     <div className="mx-auto w-full max-w-3xl px-4 py-6">
       <h1 className="text-3xl">My assistance requests</h1>
       <p className="mt-2 text-muted">Signed in as {user.email}. Submitting a request does not guarantee help; county staff review every request.</p>
+      {!user.emailVerified && (
+        <p className="mt-3 rounded-md bg-warn-bg p-3 text-sm text-warn">
+          Please confirm your email with the link we sent you, so we know our messages reach you. You can request help before that.{" "}
+          <Link className="underline" href="/account/security">Send a new link</Link>
+        </p>
+      )}
       <p className="mt-4"><Link className="btn btn-primary" href="/assistance/new">Request assistance</Link></p>
       <section className="card mt-5 p-4" aria-labelledby="mine">
         <h2 id="mine" className="text-xl">Your requests</h2>

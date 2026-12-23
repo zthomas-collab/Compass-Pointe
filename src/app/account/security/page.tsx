@@ -4,6 +4,8 @@ import { getMfaStatus } from "@/server/modules/mfa";
 import { privilegedMfaRequired } from "@/server/modules/organizations";
 import { isPrivileged, requireUser } from "@/server/session";
 import { MfaSetup } from "@/components/mfa-forms";
+import { ActionForm } from "@/components/action-form";
+import { resendConfirmationAction } from "../../auth/confirm/actions";
 import { beginMfaEnrollmentAction, confirmMfaEnrollmentAction } from "../../auth/mfa-actions";
 
 export const metadata: Metadata = { title: "Account security", robots: { index: false } };
@@ -32,6 +34,18 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           </>
         ) : (
           <MfaSetup begin={beginMfaEnrollmentAction} confirm={confirmMfaEnrollmentAction} />
+        )}
+      </div>
+      <div className="card mt-4 grid gap-3 p-4">
+        <h2 className="text-lg font-semibold">Email address</h2>
+        {user.emailVerified ? (
+          <p className="text-sm"><span className="badge tone-ok">Confirmed</span> <span className="break-words">{user.email}</span></p>
+        ) : (
+          <>
+            <p className="text-sm"><span className="badge tone-warn">Not confirmed</span> <span className="break-words">{user.email}</span></p>
+            <p className="text-sm text-muted">Open the link we emailed you, or get a new one.</p>
+            <ActionForm action={resendConfirmationAction} submit="Send a new link" />
+          </>
         )}
       </div>
     </div>

@@ -34,6 +34,19 @@ Stock access is a grant (`org_inventory_grants`), separate from the member's rol
 
 Balances change only through `inventory_transactions`, which nobody can edit or delete. Suspending the organization, ending the membership or revoking the grant ends access at the next request. A checkout stores household size and ZIP at most.
 
+### Checkouts made offline (migration 0027; tested in `tests/offline-checkouts.test.ts`, `tests/offline-queue.test.ts`)
+
+| Viewer | Send checkouts kept on a device | See what needs review | Accept or decline a checkout older than 72 hours, mark a shortfall checked |
+|---|---|---|---|
+| Member with COUNTER | only the ones they recorded | ❌ | ❌ |
+| Member with MANAGER | only the ones they recorded | ✅ | ✅ |
+| PLATFORM_ADMIN | ❌ | read (database policy; no screen yet) | ❌ |
+| Everyone else | ❌ | ❌ | ❌ |
+
+A checkout is recorded under the person who made it, also when a manager accepts it later. If access ended before a device reconnected, its checkouts stay on the device and are not recorded.
+
+The device keeps the counter page and last known stock until nobody is signed in there, and unsent checkouts until they are sent. Neither holds names of people receiving aid.
+
 ## Offers sent to an organization (migration 0017; tested in `tests/giving-db.test.ts`, `tests/org-offers.test.ts`)
 
 | Viewer | Offer and giver contact details | May act |
