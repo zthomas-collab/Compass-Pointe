@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import type { FormState } from "@/app/auth/actions";
+import { ActionForm, type KeptAction } from "./action-form";
 import { Field, FieldError, FormMessage, NewPasswordFields, SubmitButton, type KeptState } from "./forms";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
@@ -145,15 +146,15 @@ export function RemoveDocumentForm({ action, applicationId, documentId }: { acti
 }
 
 export function TransitionForm({
-  action, applicationId, options, suggestedOrgId, labels,
-}: { action: Action; applicationId: string; options: string[]; suggestedOrgId: string | null; labels: Record<string, string> }) {
+  action, applicationId, options, suggestedOrgId, providers, labels,
+}: { action: Action; applicationId: string; options: string[]; suggestedOrgId: string | null; providers: { id: string; name: string }[]; labels: Record<string, string> }) {
   const [state, formAction] = useActionState(action, {});
+  const suggested = providers.find((p) => p.id === suggestedOrgId);
   if (options.length === 0) return <p className="text-sm text-muted">No status changes are available from here.</p>;
   return (
     <form action={formAction} className="grid gap-3">
       <FormMessage state={state} />
       <input type="hidden" name="applicationId" value={applicationId} />
-      <input type="hidden" name="referOrgId" value={suggestedOrgId ?? ""} />
       <label className="field">
         <span>Move to</span>
         <select className="input" name="to" required defaultValue="">
@@ -162,6 +163,17 @@ export function TransitionForm({
         </select>
         <FieldError state={state} name="to" />
       </label>
+      {options.includes("REFERRED") && (
+        <label className="field">
+          <span>If referring, the organization</span>
+          {suggested && <small className="text-muted">A routing rule suggests {suggested.name}.</small>}
+          <select className="input" name="referOrgId" defaultValue={suggested?.id ?? ""}>
+            {!suggested && <option value="">Not referring</option>}
+            {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <FieldError state={state} name="referOrgId" />
+        </label>
+      )}
       <label className="field">
         <span>If closing, the reason</span>
         <select className="input" name="closureReason" defaultValue="">
@@ -180,6 +192,39 @@ export function TransitionForm({
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="visibleToApplicant" className="h-5 w-5" /> Show this message to the applicant</label>
       <div><SubmitButton className="btn btn-primary">Update status</SubmitButton></div>
     </form>
+  );
+}
+
+const PROVIDER_ACTIONS: Record<string, string> = {
+  IN_PROGRESS: "Accept this request",
+  COMPLETED: "Mark the help as completed",
+  APPROVED: "Return it to the county (we cannot help)",
+};
+
+/** The same moves in a provider organization's words. The server enforces them. */
+export function ProviderActionForm({ action, applicationId, options }: { action: KeptAction; applicationId: string; options: string[] }) {
+  const shown = options.filter((o) => PROVIDER_ACTIONS[o]).sort((a) => (a === "APPROVED" ? 1 : -1));
+  if (shown.length === 0) return <p className="text-sm text-muted">There is nothing more to do here.</p>;
+  return (
+    <ActionForm action={action} submit="Save" tone="btn-primary">
+      {(state, v) => (
+        <>
+          <input type="hidden" name="applicationId" value={applicationId} />
+          <label className="field"><span>What do you want to do?</span>
+            <select className="input" name="to" required defaultValue={v("to")}>
+              <option value="" disabled>Choose one</option>
+              {shown.map((o) => <option key={o} value={o}>{PROVIDER_ACTIONS[o]}</option>)}
+            </select>
+            <FieldError state={state} name="to" /></label>
+          <label className="field"><span>Message to the county (required if you return it)</span>
+            <textarea className="input min-h-20" name="note" maxLength={2000} defaultValue={v("note")} />
+            <FieldError state={state} name="note" /></label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="visibleToApplicant" className="h-5 w-5" defaultChecked={v("visibleToApplicant") === "on"} /> Also show this message to the applicant
+          </label>
+        </>
+      )}
+    </ActionForm>
   );
 }
 

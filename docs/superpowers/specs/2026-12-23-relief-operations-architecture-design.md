@@ -446,6 +446,8 @@ Rules the service enforces:
 
 ### Migration 0028: resource library and support desk
 
+> Number taken: `0028` is the learning library (`/learn`), rebuilt from the November branch. This migration takes the next free number when it is built.
+
 ```sql
 ALTER TABLE directory_entries
   ADD COLUMN description       text CHECK (length(description) <= 2000),

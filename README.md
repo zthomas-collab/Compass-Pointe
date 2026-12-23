@@ -79,9 +79,13 @@ After a disaster, communities rarely lack willingness to help—they lack **reli
 | `/volunteer/projects` | Searchable list of open volunteer projects & shifts |
 | `/volunteer/donate` | Guided in-kind donation chooser |
 | `/contacts` | Opt-in public directory of verified organizations |
+| `/learn` | Reviewed videos and articles for the public |
 | `/orgs/<id>` | Public organization profile & approved external giving links |
 | `/dashboard/orgs/<id>/projects` | Org project & volunteer roster management |
 | `/dashboard/orgs/<id>/offers` | Incoming in-kind offer triage dashboard |
+| `/dashboard/orgs/<id>/referrals` | Assistance requests a county referred to the organization |
+| `/dashboard/learning`, `/admin/learning` | Submit, and review and publish, learning materials |
+| `/admin/routing` | Which organization is suggested for new assistance requests |
 | `/admin/events`, `/admin/projects`, `/admin/profiles` | Executive & County Administrator moderation workflows |
 | `/dev/outbox` | Local email queue (development only) |
 

@@ -30,6 +30,14 @@ export default async function AdminHome() {
           <p className="mt-1 text-sm text-muted">Review, route and update requests for your counties.</p>
         </li>
         <li className="card p-4">
+          <Link className="text-lg font-semibold text-brand underline" href="/admin/routing">Routing rules</Link>
+          <p className="mt-1 text-sm text-muted">Choose which organization is suggested for new assistance requests.</p>
+        </li>
+        <li className="card p-4">
+          <Link className="text-lg font-semibold text-brand underline" href={executive ? "/admin/learning" : "/dashboard/learning"}>Learning library</Link>
+          <p className="mt-1 text-sm text-muted">{executive ? "Review and publish videos and articles for the public." : "Submit videos and articles for the public."}</p>
+        </li>
+        <li className="card p-4">
           <Link className="text-lg font-semibold text-brand underline" href="/admin/offers">Volunteer &amp; donation offers</Link>
           <p className="mt-1 text-sm text-muted">Review, match and track offers of help for your counties.</p>
         </li>

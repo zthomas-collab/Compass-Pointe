@@ -108,13 +108,16 @@ export async function removeDocumentAction(_prev: FormState, form: FormData): Pr
 }
 
 // ----------------------------- staff -----------------------------
-export async function transitionAction(_prev: FormState, form: FormData): Promise<FormState> {
+export async function transitionAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const user = await requireUser();
+  let returnedBy: string | null;
   try {
-    await transitionApplication(await getDriver(), user.id, Object.fromEntries(form.entries()));
+    ({ returnedBy } = await transitionApplication(await getDriver(), user.id, Object.fromEntries(form.entries())));
   } catch (err) {
-    return toState(err);
+    return { ...toState(err), values: await keptValues(form) };
   }
+  // The organization can no longer open a request it handed back.
+  if (returnedBy) redirect(`/dashboard/orgs/${returnedBy}/referrals?returned=1`);
   revalidatePath(`/admin/applications/${text(form, "applicationId")}`);
   return { ok: true, message: "Status updated. The applicant was notified." };
 }

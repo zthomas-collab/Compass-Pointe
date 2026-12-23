@@ -13,6 +13,7 @@ const csp = [
   "font-src 'self' data:",
   "worker-src 'self' blob:",
   "child-src blob:",
+  "frame-src https://www.youtube-nocookie.com", // learning library videos
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
