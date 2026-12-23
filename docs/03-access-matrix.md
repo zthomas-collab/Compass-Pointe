@@ -47,6 +47,10 @@ A checkout is recorded under the person who made it, also when a manager accepts
 
 The device keeps the counter page and last known stock until nobody is signed in there, and unsent checkouts until they are sent. Neither holds names of people receiving aid.
 
+## Email confirmation (tested in `tests/email-verification.test.ts`)
+
+Public sign-up emails a link that works once, for 3 days, and only for the signed-in account it was made for. Opening it changes nothing until the person presses the button. An unconfirmed account keeps full use of the site and sees a reminder. Staff who join by invitation are confirmed by accepting it.
+
 ## Offers sent to an organization (migration 0017; tested in `tests/giving-db.test.ts`, `tests/org-offers.test.ts`)
 
 | Viewer | Offer and giver contact details | May act |

@@ -70,6 +70,14 @@ This creates the user if needed and grants the role (idempotent, audited as `ROL
 ## Backup & restore — **UNTESTED**
 Managed PITR with ≥ 14-day retention plus a daily logical dump to a separate account. Quarterly drill: restore to a new instance, run `npm test` against it with `DATABASE_URL`, compare row counts of `staging_sites`, `resources`, `resource_update_events`, `audit_logs`, record timings (RTO/RPO targets 4 h / 15 min in SOP-014).
 
+## Offline counters
+
+- Open the counter once with a connection, for the site and event the tablet will be used for. Only counters opened that way work offline.
+- Checkouts wait in that browser's storage until they are sent. Clearing site data, using a private window, or losing the tablet loses them. Check that no "waiting to send" badge shows before a tablet is wiped or handed back.
+- Only the person who recorded a checkout can send it, so they must sign in on that tablet again if they signed out.
+- An inventory manager sees late checkouts and shortfalls under "Needs review" on the Inventory page.
+- Race tests that need real PostgreSQL are skipped unless `DATABASE_URL` names an **empty throwaway** PostgreSQL + PostGIS database. Never point it at a live one.
+
 ## Volunteer data (personal data) — **needs a policy before launch**
 Volunteer sign-ups store a name, email, phone and a hashed private-link token in `volunteer_commitments`, visible only to the owning organization's editors, the project's county administrators and executives. There is **no retention or anonymization job yet**: decide how long to keep sign-ups after a project ends (and how a volunteer can ask for erasure) and add the job before public launch. Confirmation emails carry the private link; the notification worker redacts the stored body after sending (kind `VOLUNTEER_CONFIRM`). Never log or audit a volunteer's name, email, phone or token.
 
