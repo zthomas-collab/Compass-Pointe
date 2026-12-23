@@ -83,20 +83,32 @@ export function takeBack(store: Store, clientRef: string): boolean {
 export type Post = (orgId: string, body: { userId: string; checkouts: QueuedCheckout["body"][] }) =>
   Promise<{ ok: true; data: { results: SyncResult[] } } | { ok: false; status: number; message: string }>;
 
+type Sent = { recorded: number; held: number; refused: number; failed?: { status: number; message: string } };
+
+/** No connection, signed out or too many requests: the next organization would get the same answer. */
+const STOPS_ALL = [0, 401, 429];
+
 /** Sends this person's checkouts, oldest first. Anything without a clear answer stays in the queue. */
-export async function sendQueue(store: Store, userId: string, post: Post): Promise<{ recorded: number; held: number; refused: number; failed?: { status: number; message: string } }> {
-  const done = { recorded: 0, held: 0, refused: 0 };
+export async function sendQueue(store: Store, userId: string, post: Post): Promise<Sent> {
+  const done: Sent = { recorded: 0, held: 0, refused: 0 };
   const mine = readQueue(store).filter((q) => q.userId === userId && !q.refused);
   for (const orgId of new Set(mine.map((q) => q.orgId))) {
     const all = mine.filter((q) => q.orgId === orgId);
     for (let i = 0; i < all.length; i += MAX_SYNC_BATCH) {
       // Re-read each one: it may have been taken back, or sent by another tab, since the list was made.
       const now = new Set(readQueue(store).map((q) => q.body.clientRef));
-      const batch = all.slice(i, i + MAX_SYNC_BATCH).filter((q) => now.has(q.body.clientRef));
+      const left = all.slice(i, i + MAX_SYNC_BATCH).filter((q) => now.has(q.body.clientRef));
+      // Unless the device notes that it was sent, Undo could later delete a checkout the server has.
+      const batch = left.filter((q) => q.tried || saveQueued(store, { ...q, tried: true }));
+      if (batch.length < left.length) done.failed ??= { status: 400, message: "This device's storage is full. Free some space on it." };
       if (!batch.length) continue;
-      for (const q of batch) saveQueued(store, { ...q, tried: true });
       const r = await post(orgId, { userId, checkouts: batch.map((q) => q.body) });
-      if (!r.ok) return { ...done, failed: { status: r.status, message: r.message } };
+      if (!r.ok) {
+        const failed = { status: r.status, message: r.message };
+        if (STOPS_ALL.includes(r.status)) return { ...done, failed };
+        done.failed ??= failed;
+        break;
+      }
       for (const q of batch) {
         const a = r.data.results.find((x) => x.clientRef === q.body.clientRef);
         if (a?.status === "RECORDED" || a?.status === "ALREADY_RECORDED") { done.recorded++; dropQueued(store, q.body.clientRef); }

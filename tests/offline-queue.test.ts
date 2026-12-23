@@ -76,6 +76,35 @@ describe("the offline queue", () => {
     expect(readQueue(s)).toHaveLength(1);
   });
 
+  it("does not send one it can't mark as sent, so Undo stays safe", async () => {
+    const s = storage();
+    const [a, b] = [entry(1), entry(2, { tried: true })];
+    saveQueued(s, a);
+    saveQueued(s, b);
+    const refs: string[] = [];
+    const full = { ...s, get length() { return s.length; }, setItem: () => { throw new Error("QuotaExceededError"); } };
+    const r = await sendQueue(full, "me", (org, x) => { refs.push(...x.checkouts.map((c) => c.clientRef)); return answer("RECORDED")(org, x); });
+    expect(refs).toEqual([b.body.clientRef]);
+    expect(r).toMatchObject({ recorded: 1, failed: { status: 400 } });
+    expect(readQueue(s)).toEqual([a]);
+  });
+
+  it("goes on to the next organization when one refuses access, but not when signed out", async () => {
+    const s = storage();
+    const [a, b] = [entry(1, { orgId: "lost" }), entry(2, { orgId: "ok" })];
+    saveQueued(s, a);
+    saveQueued(s, b);
+    const asked: string[] = [];
+    const refuse = (status: number): Post => async (org, x) => {
+      asked.push(org);
+      return org === "lost" ? { ok: false, status, message: "No" } : answer("RECORDED")(org, x);
+    };
+    expect((await sendQueue(s, "me", refuse(401))).failed?.status).toBe(401);
+    expect(asked).toEqual(["lost"]);
+    expect(await sendQueue(s, "me", refuse(403))).toMatchObject({ recorded: 1, failed: { status: 403 } });
+    expect(readQueue(s).map((q) => q.orgId)).toEqual(["lost"]);
+  });
+
   it("takes back only what was certainly not sent, and says when it can't save", () => {
     const s = storage(2);
     const [a, b] = [entry(1), entry(2, { tried: true })];
