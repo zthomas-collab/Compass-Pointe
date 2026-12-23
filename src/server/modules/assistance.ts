@@ -8,7 +8,7 @@ import { createTransport } from "../email";
 import { AppError, fromDbError } from "../errors";
 import type { Scanner } from "../scanner";
 import type { ObjectStore } from "../storage";
-import { loadAccess, type Access } from "./access";
+import { isAnyAdmin, loadAccess, type Access } from "./access";
 import { checkbox, parseOrThrow } from "./identity";
 import { privilegedMfaRequired } from "./organizations";
 import { appBaseUrl, brandName, enqueueEmail, writeAudit } from "./shared";
@@ -124,6 +124,19 @@ async function notifyApplicant(tx: Tx, applicationId: string, applicantId: strin
   });
 }
 
+/** The email names only the county, never the person. */
+async function notifyCountyAdmins(tx: Tx, countyId: string, applicationId: string, kind: string, message: (county: string) => { subject: string; body: string }): Promise<void> {
+  const admins = await tx.query<{ email: string; county: string }>(
+    `SELECT DISTINCT u.email, k.name AS county FROM county_admin_assignments a JOIN users u ON u.id = a.user_id JOIN counties k ON k.id = a.county_id
+      WHERE a.county_id = $1 AND a.revoked_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > now()) AND u.status = 'ACTIVE'`,
+    [countyId],
+  );
+  for (const a of admins) {
+    const m = message(a.county);
+    await enqueueEmail(tx, { kind, to: a.email, subject: `${brandName()}: ${m.subject}`, body: `${m.body}\n\nReview it: ${appBaseUrl()}/admin/applications/${applicationId}` });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Routing
 // ---------------------------------------------------------------------------
@@ -197,7 +210,7 @@ export async function submitApplication(driver: Driver, userId: string, raw: unk
       if (limits[0].open >= OPEN_LIMIT || limits[0].today >= DAILY_LIMIT) {
         throw new AppError("RATE_LIMITED", "You have reached the limit for open applications. Please wait for an update or withdraw one before applying again.");
       }
-      const county = await tx.query<{ name: string }>(`SELECT name FROM counties WHERE id = $1 AND active`, [input.countyId]);
+      const county = await tx.query(`SELECT 1 FROM counties WHERE id = $1 AND active`, [input.countyId]);
       if (!county.length) throw new AppError("VALIDATION", "Choose your county.", { countyId: ["Unknown county"] });
       if (!(await zipMatchesCounty(tx, input.zip, input.countyId))) {
         throw new AppError("VALIDATION", "That ZIP code is not in the county you chose. Check both, or choose the county the ZIP code belongs to.", { zip: ["Not in this county"] });
@@ -228,20 +241,10 @@ export async function submitApplication(driver: Driver, userId: string, raw: unk
         details: { countyId: input.countyId, category: input.categoryCode, routed: Boolean(route.orgId) } });
 
       await notifyApplicant(tx, id, userId, "We received your assistance application. You will get an email when its status changes.");
-      // Tell the county's administrators there is work waiting. The email names only county and type, never the person.
-      const admins = await tx.query<{ email: string }>(
-        `SELECT DISTINCT u.email FROM county_admin_assignments a JOIN users u ON u.id = a.user_id
-          WHERE a.county_id = $1 AND a.revoked_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > now()) AND u.status = 'ACTIVE'`,
-        [input.countyId],
-      );
-      for (const a of admins) {
-        await enqueueEmail(tx, {
-          kind: "APPLICATION_NEW",
-          to: a.email,
-          subject: `${brandName()}: new assistance application in ${county[0].name} County`,
-          body: `A new application (${cat[0].label}) is waiting for review.\n\nReview it: ${appBaseUrl()}/admin/applications/${id}`,
-        });
-      }
+      // Tell the county's administrators there is work waiting.
+      await notifyCountyAdmins(tx, input.countyId, id, "APPLICATION_NEW", (name) => ({
+        subject: `new assistance application in ${name} County`, body: `A new application (${cat[0].label}) is waiting for review.`,
+      }));
       return id;
     });
   } catch (err) {
@@ -374,7 +377,7 @@ async function staffCapacityFor(tx: Tx, userId: string, a: { county_id: string; 
   const access = await loadAccess(tx, userId);
   if (access.executive) return { kind: "admin", role: "EXECUTIVE", access };
   if (access.countyIds.includes(a.county_id)) return { kind: "admin", role: "COUNTY_ADMIN", access };
-  if (a.consent && a.referred_org_id && access.orgIds.includes(a.referred_org_id) && ["REFERRED", "IN_PROGRESS", "COMPLETED"].includes(a.status)) {
+  if (a.consent && a.referred_org_id && access.orgIds.includes(a.referred_org_id) && (PROVIDER_STATUSES as readonly string[]).includes(a.status)) {
     return { kind: "provider", orgId: a.referred_org_id };
   }
   return null;
@@ -409,6 +412,32 @@ export async function listApplicationsForStaff(driver: Driver, userId: string, r
         ORDER BY (a.status IN ('SUBMITTED','UNDER_REVIEW','INFO_REQUIRED')) DESC, a.status_changed_at DESC, a.id
         LIMIT $5 OFFSET $6`,
       [f.status ?? null, f.countyId ?? null, f.categoryCode ?? null, f.zip ?? null, QUEUE_PAGE_SIZE + 1, (f.page - 1) * QUEUE_PAGE_SIZE],
+    ),
+  );
+  return { rows: rows.slice(0, QUEUE_PAGE_SIZE).map(toSummary), page: f.page, hasMore: rows.length > QUEUE_PAGE_SIZE };
+}
+
+/** Where a request is while its provider can see it. */
+export const PROVIDER_STATUSES = ["REFERRED", "IN_PROGRESS", "COMPLETED"] as const;
+export const referralFilterSchema = z.object({
+  status: z.enum(PROVIDER_STATUSES).optional().or(z.literal("").transform(() => undefined)),
+  page: z.coerce.number().int().min(1).max(500).default(1),
+});
+
+/** Requests a county referred to one organization, with the applicant's consent. Its members only, whatever else they administer. */
+export async function listOrgReferrals(driver: Driver, userId: string, orgId: string, raw: unknown = {}): Promise<{ rows: ApplicationSummary[]; page: number; hasMore: boolean }> {
+  const f = parseOrThrow(referralFilterSchema, raw);
+  await runIn(driver, { kind: "system" }, async (tx) => {
+    if (!(await loadAccess(tx, userId)).orgIds.includes(orgId)) throw new AppError("NOT_FOUND", "Organization not found.");
+    await assertPiiMfa(tx, userId);
+  });
+  const rows = await runIn(driver, { kind: "viewer", userId }, (tx) =>
+    tx.query<Record<string, unknown>>(
+      `SELECT ${SUMMARY_SELECT} FROM ${SUMMARY_FROM}
+        WHERE a.referred_org_id = $1 AND a.consent_share_providers AND a.applicant_user_id <> ics.viewer_id()
+          AND a.status = ANY ($2::text[])
+        ORDER BY (a.status = 'COMPLETED'), a.status_changed_at DESC, a.id LIMIT $3 OFFSET $4`,
+      [orgId, f.status ? [f.status] : PROVIDER_STATUSES, QUEUE_PAGE_SIZE + 1, (f.page - 1) * QUEUE_PAGE_SIZE],
     ),
   );
   return { rows: rows.slice(0, QUEUE_PAGE_SIZE).map(toSummary), page: f.page, hasMore: rows.length > QUEUE_PAGE_SIZE };
@@ -458,15 +487,18 @@ export const transitionSchema = z.object({
   visibleToApplicant: checkbox,
 });
 
-/** Moves an application along the pipeline. The database trigger re-validates the move and records the event. */
-export async function transitionApplication(driver: Driver, userId: string, raw: unknown): Promise<void> {
+/**
+ * Moves an application along the pipeline. The database trigger re-validates the move and records the event.
+ * Returns the organization that handed the application back to its county, if that is what happened.
+ */
+export async function transitionApplication(driver: Driver, userId: string, raw: unknown): Promise<{ returnedBy: string | null }> {
   const input = parseOrThrow(transitionSchema, raw);
   if (input.to === "CLOSED" && !input.closureReason) throw new AppError("VALIDATION", "Choose why this application is being closed.", { closureReason: ["Required"] });
   if ((input.to === "CLOSED" && input.closureReason === "DENIED") || input.to === "INFO_REQUIRED") {
     if (!input.note || input.note.length < 5) throw new AppError("VALIDATION", "Explain this decision to the applicant.", { note: ["Required"] });
   }
   try {
-    await runIn(driver, { kind: "system" }, async (tx) => {
+    return await runIn(driver, { kind: "system" }, async (tx) => {
       const a = await tx.query<{ county_id: string; referred_org_id: string | null; suggested_org_id: string | null; status: AppStatus; consent: boolean; applicant: string }>(
         `SELECT county_id, referred_org_id, suggested_org_id, status, consent_share_providers AS consent, applicant_user_id AS applicant
            FROM assistance_applications WHERE id = $1 FOR UPDATE`, [input.applicationId]);
@@ -475,6 +507,10 @@ export async function transitionApplication(driver: Driver, userId: string, raw:
       if (!cap) throw new AppError("NOT_FOUND", "Application not found.");
       await assertPiiMfa(tx, userId);
       if (!transitionAllowedFor(cap, a[0].status, input.to)) throw new AppError("CONFLICT", "That status change is not allowed from the current state.");
+      const returnedBy = cap.kind === "provider" && input.to === "APPROVED" ? cap.orgId : null;
+      if (returnedBy && (!input.note || input.note.length < 5)) {
+        throw new AppError("VALIDATION", "Tell the county why your organization cannot help.", { note: ["Required"] });
+      }
 
       let referOrg: string | null = null;
       if (input.to === "REFERRED") {
@@ -487,18 +523,29 @@ export async function transitionApplication(driver: Driver, userId: string, raw:
       const role = cap.kind === "provider" ? "PROVIDER" : cap.role;
       const visible = input.visibleToApplicant || input.to === "INFO_REQUIRED" || (input.to === "CLOSED" && input.closureReason === "DENIED");
       await setActor(tx, { id: userId, role, orgId: cap.kind === "provider" ? cap.orgId : null, note: input.note, visible });
+      // Back with the county, or handled by it: an earlier provider must not regain access through a later status.
+      const withCounty = input.to === "APPROVED" || a[0].status === "APPROVED";
       await tx.query(
-        `UPDATE assistance_applications SET status = $2, closure_reason = $3, referred_org_id = coalesce($4::uuid, referred_org_id) WHERE id = $1`,
-        [input.applicationId, input.to, input.to === "CLOSED" ? input.closureReason : null, referOrg],
+        `UPDATE assistance_applications SET status = $2, closure_reason = $3, referred_org_id = $4 WHERE id = $1`,
+        [input.applicationId, input.to, input.to === "CLOSED" ? input.closureReason : null, referOrg ?? (withCounty ? null : a[0].referred_org_id)],
       );
       await writeAudit(tx, { actorUserId: userId, action: `APPLICATION_${input.to}`, subjectType: "assistance_application", subjectId: input.applicationId,
         details: { from: a[0].status, as: role } });
-      await notifyApplicant(
-        tx, input.applicationId, a[0].applicant,
-        input.to === "REFERRED"
-          ? "Your application was approved and shared with a resource provider who can help."
-          : `The status of your assistance application is now: ${STATUS_LABELS[input.to]}.`,
-      );
+      if (returnedBy) {
+        // The hand-back is between the provider and the county; the applicant hears only a message meant for them.
+        await notifyCountyAdmins(tx, a[0].county_id, input.applicationId, "APPLICATION_RETURNED", (name) => ({
+          subject: `an assistance application was returned in ${name} County`, body: "A provider could not help with an application you referred. It is approved and waiting for another provider.",
+        }));
+        if (visible) await notifyApplicant(tx, input.applicationId, a[0].applicant, "There is a new message about your assistance application.");
+      } else {
+        await notifyApplicant(
+          tx, input.applicationId, a[0].applicant,
+          input.to === "REFERRED"
+            ? "Your application was approved and shared with a resource provider who can help."
+            : `The status of your assistance application is now: ${STATUS_LABELS[input.to]}.`,
+        );
+      }
+      return { returnedBy };
     });
   } catch (err) {
     throw fromDbError(err);
@@ -655,6 +702,9 @@ export async function createRoutingRule(driver: Driver, userId: string, raw: unk
       if (!access.executive && !access.countyIds.includes(input.countyId)) throw new AppError("FORBIDDEN", "You do not administer this county.");
       const org = await tx.query(`SELECT 1 FROM organizations WHERE id = $1 AND status = 'APPROVED' AND NOT publication_suspended`, [input.handlerOrgId]);
       if (!org.length) throw new AppError("VALIDATION", "Choose an approved organization.", { handlerOrgId: ["Not available"] });
+      if (input.zip && !(await zipMatchesCounty(tx, input.zip, input.countyId))) {
+        throw new AppError("VALIDATION", "That ZIP code is not in the county you chose, so the rule would never apply.", { zip: ["Not in this county"] });
+      }
       const rows = await tx.query<{ id: string }>(
         `INSERT INTO application_routing_rules (county_id, zip, category_code, handler_org_id, priority, note, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
@@ -676,6 +726,15 @@ export async function setRoutingRuleActive(driver: Driver, userId: string, ruleI
     if (!access.executive && !access.countyIds.includes(r[0].county_id)) throw new AppError("FORBIDDEN", "You do not administer this county.");
     await tx.query(`UPDATE application_routing_rules SET active = $2 WHERE id = $1`, [id, active]);
     await writeAudit(tx, { actorUserId: userId, action: active ? "ROUTING_RULE_ENABLED" : "ROUTING_RULE_DISABLED", subjectType: "routing_rule", subjectId: id });
+  });
+}
+
+/** Approved organizations an administrator can refer to or name in a rule. */
+export async function listProviderOrgs(driver: Driver, userId: string): Promise<{ id: string; name: string }[]> {
+  return runIn(driver, { kind: "system" }, async (tx) => {
+    if (!isAnyAdmin(await loadAccess(tx, userId))) throw new AppError("FORBIDDEN", "Only administrators can choose providers.");
+    return tx.query<{ id: string; name: string }>(
+      `SELECT id, display_name AS name FROM organizations WHERE status = 'APPROVED' AND NOT publication_suspended ORDER BY display_name`);
   });
 }
 

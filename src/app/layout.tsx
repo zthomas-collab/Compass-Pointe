@@ -43,6 +43,7 @@ function SiteLinks({ className }: { className: string }) {
       <Link href="/volunteer" className={className}>Volunteer &amp; donate</Link>
       <Link href="/events" className={className}>Events</Link>
       <Link href="/contacts" className={className}>Organizations</Link>
+      <Link href="/learn" className={className}>Learn</Link>
       <Link href="/safety" className={className}>Safety</Link>
     </>
   );

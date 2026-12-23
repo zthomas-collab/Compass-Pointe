@@ -116,6 +116,20 @@ Consent is recorded (`directory_consent_at`, `directory_consent_by`) and withdra
 | Grant platform/responder roles | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | CLI now; UI Phase 6 |
 | Invite/revoke staff | ❌ | ❌ | ❌ | ❌ | Phase 4 | ❌ | ✅ |
 
+## Learning library, referrals and routing rules
+
+| Action | Public | Org VIEWER | Org EDITOR / ORG_ADMIN | County admin | Platform admin |
+|---|---|---|---|---|---|
+| Read published videos and articles | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Read unpublished ones and review notes | ❌ | ❌ (no screen; the database would allow own org) | own org | own | ✅ |
+| Add or change one (goes to review) | ❌ | ❌ | own org | own | ✅ (published directly) |
+| Approve, return, archive | ❌ | ❌ | ❌ | ❌ | ✅ |
+| List and open requests referred to the org, with the person's consent | ❌ | own org | own org | own counties | ✅ |
+| Accept, complete or return a referred request (a reason is required to return) | ❌ | own org | own org | own counties | ✅ |
+| See and change routing rules | ❌ | ❌ | ❌ | own counties | ✅ |
+
+An organization sees a referred request only while it is referred, in progress or completed. After it is returned, it is gone from their list. Every opening is audited. Items of a suspended organization leave the public library.
+
 ## Data classification
 
 | Class | Examples | Handling |

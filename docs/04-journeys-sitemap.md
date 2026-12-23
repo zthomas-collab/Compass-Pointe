@@ -62,6 +62,7 @@ Public
 ├── /orgs/:id                 ✅ Public organization profile: how to help, volunteer projects, where we work (locations), events it is responding to, contact
 ├── /events                   ✅ Events: open disaster areas, closed archive
 ├── /events/:slug             ✅ Event: area, help available there, and the volunteer Needs of projects attached to it
+├── /learn, /learn/:id        ✅ Learn: published videos and articles, by category or search
 ├── /volunteer                ✅ Volunteer & donate hub: "How do you want to help?", ZIP search, shifts needed now, quick gifts, how it works
 ├── /volunteer/projects       ✅ Find a shift: search by text, ZIP + radius, county (moved from /projects)
 ├── /volunteer/projects/:id   ✅ Project: volunteer roles, shifts, real spots left, and sign-up (no account)
@@ -76,6 +77,8 @@ Authenticated
 ├── /dashboard/orgs/:id/sites/new  ✅ New staging site
 ├── /dashboard/orgs/:id/projects   ✅ My organization's projects
 ├── /dashboard/orgs/:id/offers     ✅ Offers givers sent to my organization (accept, schedule, complete, decline)
+├── /dashboard/orgs/:id/referrals  ✅ Assistance requests a county referred to my organization (accept, complete, return with a reason)
+├── /dashboard/learning[/:id] ✅ Learning materials I or my organization submitted
 ├── /dashboard/projects/:id        ✅ Edit a project and its volunteer roles, send for review, pause, complete; volunteer roster and attendance; attach it to disaster events, add or dismiss suggested events
 ├── /dashboard/sites/:id      ✅ Site detail: inventory, Update Availability, history
 ├── /dashboard/roads/new      ⏳ Submit Road Report
@@ -88,6 +91,8 @@ Administrative
 ├── /admin/organizations      ✅ Organizations Awaiting Approval (+ suspend/reinstate)
 ├── /admin/events             ✅ Events: create, edit, activate, recover, close (executives); suggested projects to add or dismiss
 ├── /admin/projects           ✅ Project review: approve or return pending projects (county admins, executives)
+├── /admin/learning           ✅ Learning library: approve, return, publish, archive (executives)
+├── /admin/routing            ✅ Routing rules: the organization suggested for new assistance requests
 ├── /admin/moderation         ⏳ Resource Moderation
 ├── /admin/publication        ⏳ Map Publication Controls (active-ops toggle)
 ├── /admin/roads              ⏳ Road Report Review

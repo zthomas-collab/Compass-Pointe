@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { NoteForm, TransitionForm } from "@/components/assistance-forms";
+import { NoteForm, ProviderActionForm, TransitionForm } from "@/components/assistance-forms";
 import { ApplicationStatusBadge, Timeline } from "@/components/assistance-ui";
 import { getDriver } from "@/server/db";
 import { AppError } from "@/server/errors";
-import { STATUS_LABELS, getApplicationForStaff } from "@/server/modules/assistance";
+import { STATUS_LABELS, getApplicationForStaff, listProviderOrgs } from "@/server/modules/assistance";
 import { requireUser } from "@/server/session";
 import { noteAction, transitionAction } from "../../../assistance/actions";
 
@@ -15,9 +15,10 @@ export const dynamic = "force-dynamic";
 export default async function StaffApplication({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
+  const db = await getDriver();
   let a;
   try {
-    a = await getApplicationForStaff(await getDriver(), user.id, id);
+    a = await getApplicationForStaff(db, user.id, id);
   } catch (err) {
     // Not found, not authorized and MFA-not-enrolled all look the same from outside, except MFA which tells staff what to do.
     if (err instanceof AppError && err.code === "FORBIDDEN" && /Multi-factor/.test(err.message)) {
@@ -32,9 +33,12 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
     throw err;
   }
   const isAdmin = a.capacity === "admin";
+  const providers = isAdmin && a.allowedNext.includes("REFERRED") ? await listProviderOrgs(db, user.id) : [];
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6">
-      <p className="text-sm"><Link className="underline" href="/admin/applications">← All requests</Link></p>
+      <p className="text-sm">{isAdmin
+        ? <Link className="underline" href="/admin/applications">← All requests</Link>
+        : <Link className="underline" href={`/dashboard/orgs/${a.referredOrgId}/referrals`}>← Referred requests</Link>}</p>
       <h1 className="mt-2 text-3xl">{a.summary}</h1>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
         <ApplicationStatusBadge status={a.status} closureReason={a.closureReason} />
@@ -77,8 +81,10 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
           <section className="card p-4" aria-labelledby="move">
             <h2 id="move" className="text-xl">Update status</h2>
             <div className="mt-3">
-              <TransitionForm action={transitionAction} applicationId={a.id} options={a.allowedNext}
-                suggestedOrgId={isAdmin ? a.suggestedOrgId : null} labels={STATUS_LABELS} />
+              {isAdmin
+                ? <TransitionForm action={transitionAction} applicationId={a.id} options={a.allowedNext}
+                    suggestedOrgId={a.suggestedOrgId} providers={providers} labels={STATUS_LABELS} />
+                : <ProviderActionForm action={transitionAction} applicationId={a.id} options={a.allowedNext} />}
             </div>
           </section>
           <section className="card p-4" aria-labelledby="note">
