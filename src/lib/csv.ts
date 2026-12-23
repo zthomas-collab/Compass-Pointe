@@ -34,3 +34,15 @@ export function parseCsv(input: string): SheetRow[] {
   endRow();
   return rows;
 }
+
+/**
+ * CSV for a spreadsheet: byte-order mark, CRLF, every text cell quoted. Text a spreadsheet would run as a formula gets a
+ * leading apostrophe. Numbers are ours, never typed by a user, so a negative one stays a number.
+ */
+export function toCsv(rows: (string | number)[][]): string {
+  const cell = (v: string | number) => {
+    if (typeof v === "number") return String(v);
+    return `"${(/^\s*[=+\-@]|^[\t\r\n]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+  };
+  return `\uFEFF${rows.map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
+}
