@@ -92,6 +92,16 @@ describe("a report", () => {
     expect(value(await csvOf(await createSitrep(db, w.store, w.hq, form())), "Report", "People reached")).toBe("27");
   });
 
+  it("stops naming a public site once its organization is withdrawn from publication", async () => {
+    const name = (await sys<{ name: string }>(`SELECT name FROM staging_sites WHERE id = $1`, [w.open]))[0].name;
+    expect(await csvOf(await createSitrep(db, w.store, w.hq, form()))).toContain(name);
+    for (const [off, on] of [["publication_suspended = true", "publication_suspended = false"], ["status = 'SUSPENDED'", "status = 'APPROVED'"]]) {
+      await sys(`UPDATE organizations SET ${off} WHERE id = $1`, [w.org]);
+      expect(await csvOf(await createSitrep(db, w.store, w.hq, form()))).not.toContain(name);
+      await sys(`UPDATE organizations SET ${on} WHERE id = $1`, [w.org]);
+    }
+  });
+
   it("is made once when the form is sent again, one after another or at the same moment", async () => {
     const f = form();
     const before = w.files().length;
@@ -143,6 +153,19 @@ describe("the PDF", () => {
     for (const part of ["/MarkInfo", "/Marked true", "/StructTreeRoot", "/Lang (en-US)", "/DisplayDocTitle true", "/S /H1", "/S /H2", "/S /Table", "/S /TH", "/Scope /Column", "/Scope /Row"])
       expect(pdf, part).toContain(part);
     expect(pdf).toContain("DejaVuSans"); // embedded, so names outside Western Europe print
+  });
+});
+
+describe("a partner with more units than fit on a page", () => {
+  it("continues in further rows, each short enough for one page", async () => {
+    const report = (n: number) => sitrepPdf({
+      asOf: "2026-12-23T15:00:00.000Z", scope: { event: "none", name: "Day-to-day" }, visits: { visits: 0, people: null, sized: 0 }, totals: [], cover: [], events: [],
+      partners: [{ name: "Partner", visits: 1, items: n, healthy: 0, short: 0,
+        totals: Array.from({ length: n }, (_, i) => ({ category: "WATER" as const, unit: `${"w".repeat(36)}${i}`, received: 1, distributed: 1, onHand: 0, expired: 0 })) }],
+    }, { brand: "Crisis Compass", signerName: "A", signerTitle: "B" });
+    const rows = async (n: number) => (await report(n)).toString("latin1").match(/\/S \/TR\b/g)!.length;
+    expect(await rows(12)).toBe(2); // header and one row
+    expect(await rows(200)).toBe(18); // header and 17 rows
   });
 });
 

@@ -87,7 +87,7 @@ WITH flow AS (
   SELECT id, org_id, name, category, lower(trim(unit_of_measure)) AS unit, low_stock_threshold AS threshold, archived_at IS NOT NULL AS archived
     FROM inventory_items WHERE $1::uuid IS NULL OR org_id = $1
 ), sites AS (
-  SELECT id, name, visibility = 'PUBLIC' AND status = 'ACTIVE' AS public FROM staging_sites WHERE id IN (SELECT site_id FROM stock)
+  SELECT id, name, id IN (SELECT id FROM public_sites) AS public FROM staging_sites WHERE id IN (SELECT site_id FROM stock)
 ), orgs AS (
   SELECT id, display_name AS name, status::text AS status FROM organizations WHERE id = $1 OR ($1 IS NULL AND id IN (SELECT org_id FROM items))
 )

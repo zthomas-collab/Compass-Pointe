@@ -21,6 +21,13 @@ const PAD = 4;
 type Column = { head: string; width: number | "*"; right?: boolean };
 const label = (c: string) => ITEM_CATEGORY_LABELS[c as SitrepUnits["category"]];
 const units = (totals: Omit<SitrepUnits, "onHand" | "expired">[]) => unitsText(totals.map((t) => ({ ...t, units: t.distributed })), label) || "Nothing";
+/** Rows are never split between pages, so a long list of units continues in further rows. */
+const UNITS_PER_ROW = 12;
+const unitRows = (cells: string[], totals: Parameters<typeof units>[0]) => {
+  const out = totals.filter((t) => t.distributed !== 0);
+  return Array.from({ length: Math.max(1, Math.ceil(out.length / UNITS_PER_ROW)) }, (_, i) =>
+    [...(i ? [`${cells[0]} (continued)`, ...cells.slice(1).map(() => "")] : cells), units(out.slice(i * UNITS_PER_ROW, (i + 1) * UNITS_PER_ROW))]);
+};
 
 /** A situation report as a tagged PDF: title, language, headings and tables with header cells, for screen readers. */
 export async function sitrepPdf(s: SitrepSnapshot, meta: { brand: string; signerName: string; signerTitle: string }): Promise<Buffer> {
@@ -121,12 +128,12 @@ export async function sitrepPdf(s: SitrepSnapshot, meta: { brand: string; signer
   heading("Partners");
   if (!s.partners.length) text("P", "No organization keeps stock yet.", 10);
   else table([{ head: "Organization", width: "*" }, { head: "Household visits", width: 65, right: true }, { head: "In good supply", width: 70, right: true }, { head: "Handed out", width: 200 }],
-    s.partners.map((p) => [p.name, count(p.visits), `${p.healthy} of ${p.items} items`, units(p.totals)]));
+    s.partners.flatMap((p) => unitRows([p.name, count(p.visits), `${p.healthy} of ${p.items} items`], p.totals)));
 
   if (s.events.length) {
     heading("Disasters");
     table([{ head: "Disaster", width: "*" }, { head: "Household visits", width: 65, right: true }, { head: "Handed out", width: 260 }],
-      s.events.map((e) => [e.name, count(e.visits), units(e.totals)]));
+      s.events.flatMap((e) => unitRows([e.name, count(e.visits)], e.totals)));
   }
 
   heading("How these numbers are counted");
