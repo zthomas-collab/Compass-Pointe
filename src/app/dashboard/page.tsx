@@ -83,7 +83,8 @@ export default async function DashboardPage() {
           <section key={o.id} className="mt-6 grid gap-6" aria-labelledby={`org-${o.id}`}>
             <div className="card p-5">
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {/* The basis lets the badges wrap inside this group, so the profile link stays on the right. */}
+                <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-2">
                   <h2 id={`org-${o.id}`} className="mr-1 min-w-0 font-sans! text-xl break-words">{o.displayName}</h2>
                   <span className="badge tone-muted">{ORG_TYPE_LABELS[o.orgType as OrgType] ?? o.orgType}</span>
                   <span className={`badge ${o.status === "APPROVED" ? "tone-ok" : o.status === "PENDING_VERIFICATION" ? "tone-warn" : "tone-bad"}`}>{o.status.replace("_", " ")}</span>
