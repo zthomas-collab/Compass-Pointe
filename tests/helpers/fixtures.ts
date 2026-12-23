@@ -113,3 +113,9 @@ export async function updateProjectAtZip(db: Driver, userId: string, projectId: 
   const placed = org.length ? await withSite(db, userId, org[0].org_id, input) : { ...input, siteId: "00000000-0000-0000-0000-000000000000" };
   return updateProject(db, userId, projectId, placed);
 }
+
+/** Gives stock access directly; tests/team.test.ts covers the administrator's path. */
+export async function grantInventory(db: Driver, orgId: string, userId: string, level: "COUNTER" | "MANAGER"): Promise<void> {
+  await runIn(db, { kind: "system" }, (tx) =>
+    tx.query(`INSERT INTO org_inventory_grants (org_id, user_id, level, granted_by) VALUES ($1, $2, $3, $2)`, [orgId, userId, level]));
+}

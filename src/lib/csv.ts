@@ -1,0 +1,31 @@
+/** RFC 4180 CSV: quoted fields, doubled quotes, line breaks inside quotes, CRLF, a byte-order mark. Blank lines are dropped. */
+export function parseCsv(input: string): string[][] {
+  const text = input.replace(/^\uFEFF/, "");
+  const firstLine = text.slice(0, text.search(/[\r\n]|$/));
+  // Spreadsheets in some regions save with semicolons or tabs.
+  const sep = [",", ";", "\t"].reduce((best, c) => (firstLine.split(c).length > firstLine.split(best).length ? c : best), ",");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const endRow = () => {
+    row.push(cell);
+    if (row.some((c) => c.trim() !== "")) rows.push(row);
+    row = [];
+    cell = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (ch === '"' && cell === "") quoted = true;
+    else if (ch === sep) { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; endRow(); }
+    else cell += ch;
+  }
+  if (quoted) throw new Error("A quoted value is never closed");
+  endRow();
+  return rows;
+}
