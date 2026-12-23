@@ -10,7 +10,7 @@ const NO_WINDOWS: string[] = [];
 const NO_MIN: Record<string, boolean> = {};
 
 /**
- * Collapsible chat dock, fixed bottom-right on every page except /messages (which shows the same conversations full
+ * Collapsible chat dock, bottom-right (floated by the root layout) on every page except /messages (which shows the same conversations full
  * size). Up to three quick-reply windows sit beside it on wide screens; on phones the list links to the full page.
  */
 export function ChatDock() {
@@ -23,7 +23,7 @@ export function ChatDock() {
   if (!store || pathname.startsWith("/messages") || /\/counter$/.test(pathname)) return null;
 
   return (
-    <div className="pointer-events-none fixed right-3 bottom-3 z-40 flex items-end gap-3 print:hidden">
+    <div className="pointer-events-none absolute right-3 bottom-0 flex items-end gap-3">
       <div className="hidden items-end gap-3 md:flex">
         {windows.map((id) => (
           <DockWindow key={id} id={id} minimized={Boolean(minimized[id])} />

@@ -32,14 +32,44 @@ export default async function DashboardPage() {
     (o.status === "APPROVED" && !o.publicationSuspended && o.membershipStatus === "ACTIVE" ? inventoryLevel(db, user.id, o.id) : null)));
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6">
-      <h1 className="text-2xl font-bold">Dashboard</h1>
-      <p className="text-sm text-muted">Signed in as {user.displayName} ({user.email})</p>
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
+      {/* font-sans! because the site-wide serif h1/h2 rule is unlayered and beats plain utilities. */}
+      <h1 className="font-sans! text-2xl">Dashboard</h1>
+      <p className="mt-1 text-sm break-words text-muted">Signed in as {user.displayName} ({user.email})</p>
       {user.platformRoles.length > 0 && (
-        <p className="mt-1 text-sm">Platform roles: {user.platformRoles.join(", ")}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span id="platform-roles" className="text-muted">Platform roles:</span>
+          <ul aria-labelledby="platform-roles" className="flex flex-wrap gap-2">
+            {user.platformRoles.map((r) => (
+              <li key={r} className="badge tone-brand capitalize">{r.replaceAll("_", " ").toLowerCase()}</li>
+            ))}
+          </ul>
+        </div>
       )}
+      <section className="card mt-6 p-5" aria-labelledby="nonprofit-contacts">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <h2 id="nonprofit-contacts" className="font-sans! text-xl">Nonprofit contacts</h2>
+          <Link className="py-1 text-sm text-brand underline" href="/contacts?orgType=NONPROFIT">Browse all nonprofits</Link>
+        </div>
+        <p className="mt-1 text-sm text-muted">Find verified nonprofits to reach out to, with their public phone, email and website.</p>
+        <form action="/contacts" method="get" role="search" aria-labelledby="nonprofit-contacts" className="mt-4 grid gap-3 sm:grid-cols-[1.4fr_1fr_auto] sm:items-end">
+          <input type="hidden" name="orgType" value="NONPROFIT" />
+          <label className="field">
+            <span>Name, description or service</span>
+            <input name="q" className="input" maxLength={80} placeholder="e.g. clinic, case management" />
+          </label>
+          <label className="field">
+            <span>Service type</span>
+            <select name="service" className="input">
+              <option value="">All types</option>
+              {serviceTypes.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
+            </select>
+          </label>
+          <button className="btn btn-primary" type="submit">Search</button>
+        </form>
+      </section>
       {orgs.length === 0 && (
-        <div className="card mt-5 p-4">
+        <div className="card mt-6 p-5">
           <p>You are not a member of any organization.</p>
           <Link className="btn btn-primary mt-3" href="/signin?tab=register">Register an organization</Link>
         </div>
@@ -47,60 +77,80 @@ export default async function DashboardPage() {
       {orgs.map((o, i) => {
         const canEdit = o.status === "APPROVED" && !o.publicationSuspended && (o.role === "ORG_ADMIN" || o.role === "EDITOR");
         const sites = sitesByOrg[i];
+        const showSupplies = !o.publicationSuspended && o.membershipStatus === "ACTIVE" && (stockByOrg[i] || o.role === "ORG_ADMIN");
+        const serviceType = serviceTypes.find((t) => t.code === o.primaryServiceType);
         return (
-          <section key={o.id} className="card mt-5 p-4" aria-labelledby={`org-${o.id}`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 id={`org-${o.id}`} className="text-xl font-semibold">{o.displayName}</h2>
-              <span className="badge tone-muted">{ORG_TYPE_LABELS[o.orgType as OrgType] ?? o.orgType}</span>
-              <span className={`badge ${o.status === "APPROVED" ? "tone-ok" : o.status === "PENDING_VERIFICATION" ? "tone-warn" : "tone-bad"}`}>{o.status.replace("_", " ")}</span>
-              <span className="badge tone-muted">Your role: {o.role.replace("_", " ")}</span>
-              <SyntheticBadge show={o.isSynthetic} />
-              {serviceTypes.find((t) => t.code === o.primaryServiceType) && (
-                <ServiceBadge type={serviceTypes.find((t) => t.code === o.primaryServiceType)!} />
-              )}
-              {o.role === "ORG_ADMIN" && o.membershipStatus === "ACTIVE" && (
-                <Link className="ml-auto text-sm text-brand underline" href={`/dashboard/orgs/${o.id}/profile`}>Organization profile &amp; public contact listing</Link>
-              )}
+          <section key={o.id} className="mt-6 grid gap-6" aria-labelledby={`org-${o.id}`}>
+            <div className="card p-5">
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <h2 id={`org-${o.id}`} className="mr-1 min-w-0 font-sans! text-xl break-words">{o.displayName}</h2>
+                  <span className="badge tone-muted">{ORG_TYPE_LABELS[o.orgType as OrgType] ?? o.orgType}</span>
+                  <span className={`badge ${o.status === "APPROVED" ? "tone-ok" : o.status === "PENDING_VERIFICATION" ? "tone-warn" : "tone-bad"}`}>{o.status.replace("_", " ")}</span>
+                  <span className="badge tone-muted">Your role: {o.role.replace("_", " ")}</span>
+                  <SyntheticBadge show={o.isSynthetic} />
+                  {serviceType && <ServiceBadge type={serviceType} />}
+                </div>
+                {o.role === "ORG_ADMIN" && o.membershipStatus === "ACTIVE" && (
+                  <Link className="py-1 text-sm text-brand underline" href={`/dashboard/orgs/${o.id}/profile`}>Organization profile &amp; public contact listing</Link>
+                )}
+              </div>
+              <p className="mt-2 text-sm text-muted">{STATUS_TEXT[o.status]}</p>
             </div>
-            <p className="mt-2 text-sm text-muted">{STATUS_TEXT[o.status]}</p>
             {o.status === "APPROVED" && (
-              <>
-                {!o.publicationSuspended && o.membershipStatus === "ACTIVE" && (stockByOrg[i] || o.role === "ORG_ADMIN") && (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-semibold">Supplies and team</h3>
-                    <span className="flex flex-wrap gap-2">
+              <div className={`grid grid-cols-1 items-start gap-6 ${showSupplies ? "md:grid-cols-2" : ""}`}>
+                {showSupplies && (
+                  <div className="card p-5">
+                    <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-semibold">Supplies and team</h3>
+                      {stockByOrg[i] && <Link className="btn btn-primary" href={`/dashboard/orgs/${o.id}/counter`}>Counter</Link>}
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-2">
                       {o.role === "ORG_ADMIN" && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/team`}>Team</Link>}
                       <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/inventory`}>Inventory</Link>
-                      {stockByOrg[i] && <Link className="btn btn-primary" href={`/dashboard/orgs/${o.id}/counter`}>Counter</Link>}
-                    </span>
+                    </div>
                   </div>
                 )}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold">Staging sites ({sites.length})</h3>
-                  <span className="flex flex-wrap gap-2">
+                <div className="card min-w-0 p-5">
+                  <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold">Staging sites ({sites.length})</h3>
+                    {/* With no sites yet, the empty state below holds the one primary button. */}
+                    {canEdit && <Link className={`btn ${sites.length ? "btn-primary" : "btn-secondary"}`} href={`/dashboard/orgs/${o.id}/sites/new`}>New site</Link>}
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-2">
                     {o.membershipStatus === "ACTIVE" && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/hope`}>HOPE</Link>}
                     <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/projects`}>Projects</Link>
                     {canEdit && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/offers`}>Offers</Link>}
                     {!o.publicationSuspended && o.membershipStatus === "ACTIVE" && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/referrals`}>Referrals</Link>}
                     {canEdit && o.membershipStatus === "ACTIVE" && <Link className="btn btn-secondary" href="/dashboard/learning">Learning</Link>}
                     {o.orgType === "NONPROFIT" && !o.publicationSuspended && <Link className="btn btn-secondary" href={`/dashboard/orgs/${o.id}/trading-post`}>Trading Post</Link>}
-                    {canEdit && <Link className="btn btn-primary" href={`/dashboard/orgs/${o.id}/sites/new`}>New site</Link>}
-                  </span>
+                  </div>
+                  {sites.length === 0 ? (
+                    <div className="mt-5 flex flex-col items-center gap-1 rounded-lg border border-dashed border-line bg-bg px-4 py-8 text-center">
+                      <p className="font-semibold">No sites yet.</p>
+                      <p className="text-sm text-muted">Staging sites show people where to find your supplies and when you&apos;re open.</p>
+                      {canEdit && (
+                        <Link className="btn btn-primary mt-3" href={`/dashboard/orgs/${o.id}/sites/new`}>
+                          <span aria-hidden="true">+</span> Create your first staging site
+                        </Link>
+                      )}
+                    </div>
+                  ) : (
+                    <ul className="mt-3 divide-y divide-line">
+                      {sites.map((s) => (
+                        <li key={s.id} className="flex flex-wrap items-center gap-2 py-3">
+                          <Link href={`/dashboard/sites/${s.id}`} className="font-medium text-brand underline">{s.name}</Link>
+                          <VisibilityBadge visibility={s.visibility} />
+                          {s.status === "ARCHIVED" && <span className="badge tone-muted">Archived</span>}
+                          <SyntheticBadge show={s.isSynthetic} />
+                          <span className="text-sm text-muted">{[s.city, s.state].filter(Boolean).join(", ")} · {s.resourceCount} resources</span>
+                          <span className="ml-auto"><Timestamp value={s.lastConfirmedAt} prefix="Confirmed" /></span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                <ul className="mt-2 divide-y divide-line">
-                  {sites.map((s) => (
-                    <li key={s.id} className="flex flex-wrap items-center gap-2 py-3">
-                      <Link href={`/dashboard/sites/${s.id}`} className="font-medium text-brand underline">{s.name}</Link>
-                      <VisibilityBadge visibility={s.visibility} />
-                      {s.status === "ARCHIVED" && <span className="badge tone-muted">Archived</span>}
-                      <SyntheticBadge show={s.isSynthetic} />
-                      <span className="text-sm text-muted">{[s.city, s.state].filter(Boolean).join(", ")} · {s.resourceCount} resources</span>
-                      <span className="ml-auto"><Timestamp value={s.lastConfirmedAt} prefix="Confirmed" /></span>
-                    </li>
-                  ))}
-                  {sites.length === 0 && <li className="py-3 text-sm text-muted">No sites yet.</li>}
-                </ul>
-              </>
+              </div>
             )}
           </section>
         );

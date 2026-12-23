@@ -61,7 +61,7 @@ export function HopeChat({ orgId, size }: { orgId: string; size: "dock" | "page"
     }
   }
 
-  const height = size === "dock" ? "h-[min(22rem,calc(100vh-24rem))] min-h-32" : "min-h-[50vh] max-h-[65vh]";
+  const height = size === "dock" ? "h-[min(22rem,calc(100vh-28rem))] min-h-32" : "min-h-[50vh] max-h-[65vh]";
   return (
     <div className="flex min-h-0 flex-col">
       <div className={`${height} overflow-y-auto p-3`} aria-live="polite" aria-busy={busy}>
@@ -107,7 +107,7 @@ export function HopeChat({ orgId, size }: { orgId: string; size: "dock" | "page"
   );
 }
 
-/** HOPE button and panel, bottom-left on every page, for members of at least one organization. */
+/** HOPE button and panel, bottom-left on every page (floated by the root layout), for members of at least one organization. */
 export function HopeDock({ orgs }: { orgs: Org[] }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -117,7 +117,7 @@ export function HopeDock({ orgs }: { orgs: Org[] }) {
   if (!orgId || /\/(hope|counter)$/.test(pathname)) return null;
 
   return (
-    <div className="fixed bottom-3 left-3 z-40 flex flex-col items-start gap-2 print:hidden">
+    <div className="pointer-events-auto absolute bottom-0 left-3 flex flex-col items-start gap-2">
       {open && (
         <section className="card flex w-[min(24rem,calc(100vw-1.5rem))] flex-col shadow-lg" aria-labelledby="hope-dock-h">
           <div className="flex items-center justify-between gap-2 border-b border-line p-3">
