@@ -21,6 +21,7 @@ const csp = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  devIndicators: false, // Keep the mobile Map tab accessible in development.
   poweredByHeader: false,
   turbopack: { root: __dirname },
   serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-postgis", "pg", "pdfkit", "sharp"],

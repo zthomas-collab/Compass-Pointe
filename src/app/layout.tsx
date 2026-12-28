@@ -2,11 +2,11 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { Cormorant_Garamond, Inter } from "next/font/google";
 import "./globals.css";
-import { brandCss, getBrand } from "@/config/brand";
+import { brandCss, getBrand, DEFAULT_LOGO } from "@/config/brand";
 import { getCurrentUser, getViewAsAdmin, isPrivileged } from "@/server/session";
 import { privilegedMfaRequired } from "@/server/modules/organizations";
 import { signOutAction, stopViewAsAction, viewAsAction } from "./auth/actions";
-import { BrandLogo, BrandMark } from "@/components/brand";
+import { BrandLogo, BrandMark, CompassWordmark } from "@/components/brand";
 import { MobileMenu } from "@/components/mobile-menu";
 import { ForgetCounter, SignOutForm } from "@/components/sign-out";
 import { ViewAsBar } from "@/components/view-as-bar";
@@ -34,7 +34,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 const navLink = "rounded-md px-2 py-2 text-sm font-semibold text-white hover:bg-white/10";
 
-/** Where to find and give help, shared by the desktop bar and the phone Menu. Help comes first, then giving. */
+/** Where to find and give help, on the desktop bar. Help comes first, then giving. */
 function SiteLinks({ className }: { className: string }) {
   return (
     <>
@@ -114,10 +114,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Link className="underline" href="/account/security?required=1">Set it up now</Link>
           </aside>
         )}
-        <header className="border-b-2 border-gold bg-brand text-white">
+        <header className="mist-header text-white">
           <nav aria-label="Main" className="mx-auto flex w-full max-w-7xl items-center justify-between gap-x-4 px-4 py-2 sm:px-6">
             <div className="shrink-0">
-              {brand.logoPath ? (
+              {brand.logoPath === DEFAULT_LOGO.path && brand.name === "Crisis Compass Carolinas" ? (
+                <Link href="/" aria-label={`${brand.name} home`} title={brand.tagline}>
+                  <CompassWordmark />
+                </Link>
+              ) : brand.logoPath ? (
                 <Link href="/" className="block rounded-lg bg-white px-3 py-1.5" aria-label={`${brand.name} home`}>
                   <BrandLogo src={brand.logoPath} size={brand.logoSize} name={brand.name} tagline={brand.tagline} className="h-9 lg:h-11" />
                 </Link>
@@ -135,21 +139,19 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="hidden items-center gap-x-1 xl:flex">
               <AccountLinks userId={user?.id ?? null} isAdmin={Boolean(isAdmin)} messaging={messaging} className={navLink} />
             </div>
-            {/* Phones and tablets: one compact Menu button so the search and "Find Help Near Me" stay near the top. Works without JavaScript. */}
-            <MobileMenu
-              summaryClassName={`${navLink} flex min-h-11 cursor-pointer list-none items-center gap-2 border border-white/40 px-3 [&::-webkit-details-marker]:hidden`}
-              panelClassName="absolute right-0 z-50 mt-1.5 grid w-64 gap-0.5 rounded-md border border-white/20 bg-brand p-1.5 shadow-md"
-            >
-              <SiteLinks className={`${navLink} flex min-h-11 items-center text-base`} />
-              <AccountLinks userId={user?.id ?? null} isAdmin={Boolean(isAdmin)} messaging={messaging} className={`${navLink} flex min-h-11 items-center text-base`} />
-            </MobileMenu>
           </nav>
         </header>
+        <MobileMenu>
+          <Link href="/assistance" className={navLink}>Request help</Link>
+          <Link href="/learn" className={navLink}>Learn</Link>
+          <Link href="/safety" className={navLink}>Safety</Link>
+          <AccountLinks userId={user?.id ?? null} isAdmin={Boolean(isAdmin)} messaging={messaging} className={navLink} />
+        </MobileMenu>
         <main id="main" className="flex flex-1 flex-col">{children}</main>
         {!user && <ForgetCounter />}
         {/* Sticky, in the page flow above the footer: the buttons float while scrolling and can never cover the footer,
-            however tall it wraps. bottom-16 also clears the Next.js dev badge. Panels overflow upward. */}
-        <div className="pointer-events-none sticky bottom-16 z-40 mt-8 mb-3 h-11 shrink-0 empty:hidden print:hidden">
+            however tall it wraps. The offset clears the phone navigation. Panels overflow upward. */}
+        <div className="pointer-events-none sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] xl:bottom-16 z-40 mt-8 mb-3 h-11 shrink-0 empty:hidden print:hidden">
           {messaging && <ChatDock />}
           {hopeOrgs.length > 0 && <HopeDock orgs={hopeOrgs} />}
         </div>

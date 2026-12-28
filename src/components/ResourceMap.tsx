@@ -379,9 +379,9 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
   // ---- render ------------------------------------------------------------
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-line bg-surface px-3 py-2">
-        <div className="mb-1.5">
-          <h1 className="text-lg font-semibold leading-tight sm:text-xl">Find help near you</h1>
+      <div className="mist-tools">
+        <div className="mist-feature">
+          <h1 className="text-2xl font-semibold leading-tight sm:text-3xl">Find help near you</h1>
           <p className="text-sm text-muted">
             Food, water, shelter and recovery services from verified organizations. Free, and no account needed.
           </p>

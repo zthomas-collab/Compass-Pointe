@@ -35,3 +35,27 @@ export function BrandLogo({ src, size, name, tagline, className = "" }: { src: s
     />
   );
 }
+
+/** Compact navigation lockup for the default Carolinas identity. */
+export function CompassWordmark() {
+  return (
+    <span className="compass-wordmark">
+      <svg width="50" height="50" viewBox="-32 -32 64 64" aria-hidden="true">
+        <g fill="none" stroke="currentColor">
+          <circle r="25" />
+          <circle r="21" strokeDasharray="1 2.1416" />
+        </g>
+        {[0, 90, 180, 270].map(angle => (
+          <g key={angle} transform={`rotate(${angle})`}>
+            <path fill="white" d="M0 0 10 -14 6 -4Z" />
+            <path fill="currentColor" d="M-6 -6 0 -32 6 -6 0 0Z" />
+            <path fill="#fff" fillOpacity=".6" d="M0 0 0 -32 6 -6Z" />
+          </g>
+        ))}
+        <circle r="5" fill="var(--cc-primary)" />
+        <circle r="2.5" fill="currentColor" />
+      </svg>
+      <span>Crisis Compass<small>Carolinas</small></span>
+    </span>
+  );
+}

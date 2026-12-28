@@ -126,3 +126,134 @@ h1, h2 { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.005
 @media (pointer: coarse), (max-width: 767px) {
   .maplibregl-ctrl.maplibregl-ctrl-group button { width: 44px; height: 44px; } /* outranks maplibre-gl.css, which loads later */
 }
+
+/* Blue Ridge Mist */
+body:has(.mist-tools) {
+  background: radial-gradient(ellipse at 12% 12%, white, transparent 52%),
+    linear-gradient(125deg, var(--cc-soft), #b8cddd 75%, #edf4f8) fixed;
+}
+.mist-header, .mist-feature, .mist-dock, .mist-dock details > div {
+  color: white;
+  background: linear-gradient(165deg, #ffffff1c, transparent 35%, #00142c63 75%, #ffffff0d),
+    linear-gradient(110deg, #00112898, #00132945),
+    color-mix(in srgb, var(--cc-primary) 80%, transparent);
+  backdrop-filter: blur(22px) saturate(145%);
+  box-shadow: 0 5px 18px #10284024, inset 0 1px #ffffff30;
+}
+.mist-header { border-bottom: 2px solid var(--cc-accent); }
+.compass-wordmark {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  font: 700 1.55rem/1 var(--font-serif);
+}
+.compass-wordmark svg, .compass-wordmark small { color: var(--cc-accent); }
+.compass-wordmark small {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .35rem;
+  text-transform: uppercase;
+  font: 600 .61rem/1 var(--font-sans);
+  letter-spacing: .32em;
+}
+.compass-wordmark small::before, .compass-wordmark small::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+}
+.mist-tools { padding: clamp(.65rem, 1.6vw, 1.5rem); }
+.mist-feature {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1rem;
+  padding: .9rem 1.25rem;
+  margin-bottom: .8rem;
+}
+.mist-feature::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    url(/brand/blue-ridge.svg) right bottom / auto 100% no-repeat,
+    url(/brand/ridges.svg) center / auto 100% no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #0004 46%, black 74%);
+}
+.mist-feature::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 1px #ffffff70, inset 0 0 0 1px #ffffff30;
+  pointer-events: none;
+}
+@media (width < 64rem) {
+  .mist-feature::before {
+    background-size: auto 100%, auto 100%;
+    background-position: right -6rem bottom, center;
+    mask-image: linear-gradient(90deg, transparent, #0003 65%, #0006);
+  }
+}
+.mist-feature .text-muted { color: #eef6ff; }
+.mist-tools :is(.btn, .input) { border-radius: .7rem; }
+.mist-tools .badge { border-radius: 2rem; }
+@media (width < 80rem) {
+  html { scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  body { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  .mist-header nav { justify-content: center; padding-block: .35rem; }
+  .compass-wordmark svg { width: 42px; height: 42px; }
+  .mist-dock {
+    position: fixed;
+    z-index: 45;
+    bottom: calc(.65rem + env(safe-area-inset-bottom));
+    inset-inline: 0;
+    margin: auto;
+    width: min(30rem, 96%);
+    display: grid;
+    grid-template-columns: .8fr 1.2fr 1.2fr .9fr .8fr;
+    border: 1px solid #ffffff55;
+    border-radius: 1.45rem;
+    padding: .3rem;
+    box-shadow: 0 8px 24px #071e385c, inset 0 1px 1px #ffffff50;
+  }
+  .mist-dock > a, .mist-dock summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    gap: .25rem;
+    min-height: 3.4rem;
+    font-size: clamp(.625rem, 2.9vw, .75rem);
+    font-weight: 600;
+    border-radius: 1.1rem;
+  }
+  .mist-dock summary::-webkit-details-marker { display: none; }
+  .mist-dock [aria-current], .mist-dock details[open] summary {
+    color: var(--cc-accent);
+    background: #00142b70;
+    box-shadow: inset 0 -2px currentColor;
+  }
+  .mist-dock details > div {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + .5rem);
+    max-height: calc(100dvh - 7rem - env(safe-area-inset-bottom));
+    overflow: auto;
+    width: min(17rem, 100%);
+    display: grid;
+    padding: .5rem;
+    border-radius: 1rem;
+  }
+  .mist-dock details > div > * { min-height: 44px; display: flex; align-items: center; }
+}
+@media (width < 40rem) {
+  .mist-feature { padding: .6rem .85rem; margin-bottom: .6rem; }
+  .mist-feature p { font-size: .8125rem; }
+}
+@media print {
+  .mist-dock { display: none; }
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 120">
+  <defs>
+    <radialGradient id="dawn" cx="71%" cy="49%" r="49%">
+      <stop stop-color="#f5d79a" stop-opacity=".8"/>
+      <stop offset=".4" stop-color="#a1c1d9" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#8db1ca" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#537591"/>
+      <stop offset="1" stop-color="#bdd4df"/>
+    </linearGradient>
+    <linearGradient id="fade"><stop stop-color="black"/><stop offset=".4" stop-color="white"/></linearGradient>
+    <mask id="blend"><rect width="100%" height="100%" fill="url(#fade)" stroke="none"/></mask>
+  </defs>
+  <g mask="url(#blend)">
+  <path fill="url(#dawn)" d="M0 0h660v120H0z"/>
+  <circle cx="469" cy="51" r="16" fill="#ffe4a0"/>
+  <path fill="url(#mist)" d="M0 61L115 33 167 54 224 38 247 42 269 31 281 34 315 22 329 27 336 26 378 44 406 41 454 60 496 45 509 47 541 33 560 36 587 26 620 38 660 24V120H0Z"/>
+  <path fill="#385d7b" d="M0 87L135 58 176 60 224 44 249 51 265 49 297 61 323 56 353 65 366 64 409 76 462 69 516 55 527 57 548 49 568 53 604 41 629 47 660 39V120H0Z"/>
+  <path fill="#21425f" d="M0 84Q77 55 151 66L205 55 248 67 279 69 330 83 387 91 429 83 450 84 509 69 544 66 580 51 606 55 660 34V120H0Z"/>
+  <path fill="#102b46" d="M0 61L94 53 143 65 158 63 198 72 232 73 283 90 313 91Q396 112 441 102L497 91 524 90 561 78 600 73 660 54V120H0Z"/>
+  </g>
+</svg>
