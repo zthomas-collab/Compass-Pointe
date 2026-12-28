@@ -23,7 +23,7 @@ export default async function CounterPage({ params, searchParams }: { params: Pr
     return (
       <div className="mx-auto w-full max-w-xl px-4 py-6">
         <Link href="/dashboard" className="text-sm text-brand underline">← Dashboard</Link>
-        <h1 className="mt-2 text-2xl font-bold">Start the counter</h1>
+        <h1 className="mist-feature mt-3 text-3xl font-bold">Start the counter</h1>
         <p className="mt-1 text-sm text-muted">Every checkout is recorded for this place and reason.</p>
         <div className="card mt-4 p-4">
           {sites.length === 0 ? <NoSites orgId={orgId} /> : (
@@ -49,13 +49,13 @@ export default async function CounterPage({ params, searchParams }: { params: Pr
   const { items } = await getCatalog(db, user.id, orgId, site.id);
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-4">
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <div className="mist-feature flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="text-2xl font-bold">{site.name}</h1>
         <span className="font-semibold">{event?.name ?? "Day-to-day"}</span>
         <nav className="ml-auto flex gap-4 text-sm" aria-label="Counter">
-          <Link className="py-2 text-brand underline" href={`${base}/counter`}>Change</Link>
-          <Link className="py-2 text-brand underline" href={`${base}/distributions`}>Checkouts</Link>
-          <Link className="py-2 text-brand underline" href="/dashboard">Dashboard</Link>
+          <Link className="py-2 text-white underline underline-offset-4" href={`${base}/counter`}>Change</Link>
+          <Link className="py-2 text-white underline underline-offset-4" href={`${base}/distributions`}>Checkouts</Link>
+          <Link className="py-2 text-white underline underline-offset-4" href="/dashboard">Dashboard</Link>
         </nav>
       </div>
       <Counter key={`${site.id}:${event?.id ?? ""}`} userId={user.id} orgId={orgId} siteId={site.id} eventId={event?.id ?? null} initialItems={items} canAddStock={level === "MANAGER"} />

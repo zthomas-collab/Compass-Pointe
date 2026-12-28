@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocationRequest } from "./use-location";
+
 import { useActionState, useEffect, useRef, useState } from "react";
 import type { FormState } from "@/app/auth/actions";
 import {
@@ -37,16 +39,21 @@ export function SiteForm({ action, initial = {}, submitLabel }: { action: Action
   const [locMsg, setLocMsg] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<Visibility>(initial.visibility ?? "PRIVATE_ORGANIZATION");
 
+  const locationRequest = useLocationRequest();
+  function editCoordinates() {
+    locationRequest.cancel();
+    setLocMsg(null);
+  }
+
   function useMyLocation() {
-    if (!navigator.geolocation) return setLocMsg("Location is not available on this device.");
     setLocMsg("Locating…");
-    navigator.geolocation.getCurrentPosition(
+    locationRequest.locate(
       (p) => {
         setLat(p.coords.latitude.toFixed(6));
         setLng(p.coords.longitude.toFixed(6));
         setLocMsg(`Location set (±${Math.round(p.coords.accuracy)} m). Check it before saving.`);
       },
-      () => setLocMsg("Could not get your location. Enter coordinates manually."),
+      message => setLocMsg(`${message} Enter coordinates manually.`),
       { enableHighAccuracy: true, timeout: 10_000 },
     );
   }
@@ -73,12 +80,12 @@ export function SiteForm({ action, initial = {}, submitLabel }: { action: Action
         <div className="grid grid-cols-2 gap-3">
           <label className="field">
             <span>Latitude</span>
-            <input className="input" name="lat" inputMode="decimal" required value={lat} onChange={(e) => setLat(e.target.value)} />
+            <input className="input" name="lat" inputMode="decimal" required value={lat} onChange={(e) => { editCoordinates(); setLat(e.target.value); }} />
             <FieldError state={state} name="lat" />
           </label>
           <label className="field">
             <span>Longitude</span>
-            <input className="input" name="lng" inputMode="decimal" required value={lng} onChange={(e) => setLng(e.target.value)} />
+            <input className="input" name="lng" inputMode="decimal" required value={lng} onChange={(e) => { editCoordinates(); setLng(e.target.value); }} />
             <FieldError state={state} name="lng" />
           </label>
         </div>

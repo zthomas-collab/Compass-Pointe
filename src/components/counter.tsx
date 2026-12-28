@@ -79,8 +79,13 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
   const [short, setShort] = useState<Cart | null>(null);
   const pending = useRef<{ ref: string; at: string } | null>(null);
   const syncing = useRef(false);
+  const catalogVersion = useRef(0);
   const search = useRef<HTMLInputElement>(null);
   const locked = busy || unsure;
+  // Keep handheld keyboard scanners ready without opening a phone keyboard on entry.
+  useEffect(() => {
+    if (window.matchMedia("(pointer: fine)").matches) search.current?.focus({ preventScroll: true });
+  }, []);
   const api = `/api/orgs/${orgId}`;
 
   useEffect(() => {
@@ -104,7 +109,10 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
 
   /** Loads the stock. False when the server did not answer. */
   async function refresh(): Promise<Reply<unknown>> {
+    const version = ++catalogVersion.current;
     const r = await call<{ items: CatalogItem[] }>(`${api}/inventory/catalog?siteId=${siteId}`);
+    // A late catalog response must not override a newer refresh or an offline event.
+    if (version !== catalogVersion.current) return { ok: false, status: 0, message: "Refresh superseded." };
     if (r.ok) setCatalog(r.data.items);
     const live = r.ok ? !r.copy : !noAnswer(r);
     setOffline(!live);
@@ -150,7 +158,10 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
     void keepPage();
     const first = setTimeout(() => void syncNow.current(), 0);
     const on = () => void syncNow.current();
-    const off = () => setOffline(true);
+    const off = () => {
+      catalogVersion.current++;
+      setOffline(true);
+    };
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     return () => { clearTimeout(first); window.removeEventListener("online", on); window.removeEventListener("offline", off); };
@@ -299,7 +310,7 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
     setNotice(null);
   }
 
-  if (items.length === 0) {
+  if (items.length === 0 && !queue.length && !notice && !offline) {
     return (
       <p className="card mt-4 p-4">
         No items yet. {canAddStock ? <Link className="text-brand underline" href={`/dashboard/orgs/${orgId}/inventory`}>Add your stock</Link> : "Ask an inventory manager to add your stock."}
@@ -308,7 +319,7 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
   }
 
   return (
-    <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_22rem] lg:items-start">
+    <div className="counter mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
       {/* Always present, so a message never pushes the items down under someone's finger. */}
       <div className={`sticky top-2 z-20 flex min-h-14 flex-wrap items-center gap-3 rounded-md px-3 py-1 text-sm shadow-sm lg:col-span-2 ${notice ? TONES[notice.tone] : "bg-neutral-bg"}`}>
         <span className="flex flex-wrap gap-1">
@@ -342,22 +353,24 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
           {checkouts(queue.length - mine.length)} made by someone else on this device {queue.length - mine.length === 1 ? "is" : "are"} waiting. They can only be sent after that person signs in here.
         </p>
       )}
-      <section aria-label="Items">
-        <form onSubmit={(e) => { e.preventDefault(); enterCode(q); }} className="flex flex-wrap items-end gap-3">
+      <section aria-label="Items" className="min-w-0">
+        <form onSubmit={(e) => { e.preventDefault(); enterCode(q); }} className="card flex flex-wrap items-end gap-3 p-4">
           <label className="field min-w-0 flex-1 basis-56"><span>Scan or search</span>
-            <input ref={search} className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} disabled={locked} autoComplete="off" enterKeyHint="done" autoFocus /></label>
+            <input ref={search} className="input" type="search" placeholder="Name, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} disabled={locked} autoComplete="off" enterKeyHint="done" /></label>
           <BarcodeScan disabled={locked} onCode={enterCode} />
-          <label className="field"><span>Category</span>
+          <label className="field min-w-0"><span>Category</span>
             <select className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">All</option>
               {categories.map((c) => <option key={c} value={c}>{ITEM_CATEGORY_LABELS[c]}</option>)}
             </select></label>
         </form>
-        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {visible.map((i) => (
             <li key={i.id}>
               <button type="button" disabled={locked || (i.onHand === 0 && !offline)} onClick={() => setUnits(i, (cart[i.id] ?? 0) + 1)}
-                className={`flex h-full min-h-20 w-full cursor-pointer flex-col items-start gap-1 rounded-lg border p-3 text-left hover:bg-soft disabled:cursor-not-allowed disabled:opacity-60 ${cart[i.id] ? "border-brand bg-soft" : "border-line bg-surface"}`}>
+                data-selected={Boolean(cart[i.id])}
+                aria-label={`Add ${i.name}, ${i.onHand} ${i.unit} ${offline ? "at last count" : "available"}, ${cart[i.id] ?? 0} in cart`}
+                className={`stock-tile flex h-full min-h-28 w-full cursor-pointer flex-col items-start gap-1 rounded-lg border p-3 text-left hover:bg-soft disabled:cursor-not-allowed disabled:opacity-60 ${cart[i.id] ? "border-brand bg-soft" : "border-line bg-surface"}`}>
                 <span className="font-semibold break-words">{i.name}</span>
                 <span className="text-sm text-muted">{i.onHand.toLocaleString("en-US")} {i.unit}{offline && " at last count"}</span>
                 <span className="mt-auto flex flex-wrap gap-1">
@@ -368,13 +381,13 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
             </li>
           ))}
         </ul>
-        {visible.length === 0 && <p className="mt-3 text-sm text-muted">Nothing matches.</p>}
+        {visible.length === 0 && <p className="mt-3 text-sm text-muted">{items.length ? "No matching items. Try a different name or category." : "No items in the current catalog."}</p>}
         {total > 0 && (
-          <div className="sticky bottom-4 z-10 mt-4 grid lg:hidden"><a href="#cart" className="btn btn-primary text-lg">Review cart ({total})</a></div>
+          <div className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 mt-4 grid lg:hidden"><a href="#cart" className="btn btn-primary text-lg">Review cart ({total})</a></div>
         )}
       </section>
 
-      <form onSubmit={handOut} id="cart" className="card grid scroll-mt-24 gap-4 p-4 lg:sticky lg:top-24" aria-labelledby="cart-title">
+      <form onSubmit={handOut} id="cart" className="card grid min-w-0 scroll-mt-24 gap-4 p-4 lg:sticky lg:top-24" aria-labelledby="cart-title">
         <h2 id="cart-title" className="text-xl">Cart ({total})</h2>
         {lines.length === 0 ? <p className="text-sm text-muted">Nothing in the cart.</p> : (
           <ul className="divide-y divide-line">
@@ -383,9 +396,9 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
               return (
                 <li key={id} className="grid gap-2 py-3">
                   <span className="font-semibold break-words">{i.name} <span className="text-sm font-normal text-muted">{i.unit}</span></span>
-                  <span className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-2">
                     <button type="button" className="btn btn-secondary min-w-12" disabled={locked} onClick={() => setUnits(i, n - 1)} aria-label={`One less ${i.name}`}>−</button>
-                    <input className="input text-center tabular-nums" inputMode="numeric" disabled={locked} value={n} aria-label={`Quantity of ${i.name}`}
+                    <input className="input min-w-0 text-center tabular-nums" inputMode="numeric" disabled={locked} value={n} aria-label={`Quantity of ${i.name}`}
                       onFocus={(e) => e.target.select()} onChange={(e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v > 0) setUnits(i, v); }} />
                     <button type="button" className="btn btn-secondary min-w-12" disabled={locked || (n >= i.onHand && !offline)} onClick={() => setUnits(i, n + 1)} aria-label={`One more ${i.name}`}>+</button>
                     <button type="button" className="ml-auto min-h-11 cursor-pointer px-2 text-sm text-brand underline" disabled={locked} onClick={() => setUnits(i, 0)} aria-label={`Remove ${i.name}`}>Remove</button>
@@ -395,7 +408,7 @@ export function Counter({ userId, orgId, siteId, eventId, initialItems, canAddSt
             })}
           </ul>
         )}
-        <fieldset className="grid grid-cols-2 gap-3" disabled={locked}>
+        <fieldset className="grid min-w-0 grid-cols-2 gap-3" disabled={locked}>
           <legend className="mb-1 text-sm text-muted">Household (optional). Don&apos;t record names.</legend>
           <label className="field"><span>People</span>
             <input className="input" type="number" min={1} max={30} step={1} inputMode="numeric" value={size} onChange={(e) => setSize(e.target.value)} autoComplete="off" /></label>

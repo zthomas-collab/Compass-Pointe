@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Map as MLMap, GeoJSONSource, StyleSpecification } from "maplibre-gl";
+import type { Map as MLMap, GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import {
   STATUS_KEY,
   bestSiteStatus,
@@ -11,6 +11,8 @@ import {
   type Freshness,
 } from "@/lib/domain";
 import { StatusPill } from "./status-icons";
+import { regionalStyle, regionalZoom } from "./regional-map";
+import { useLocationRequest } from "./use-location";
 import { MapLegend } from "./MapLegend";
 import { SiteDetail } from "./SiteDetail";
 import { BasicResourceMap, STATE_BOUNDARIES_URL, type MapBounds } from "./BasicResourceMap";
@@ -22,26 +24,9 @@ type Category = { code: string; label: string };
 
 const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL || "https://tiles.openfreemap.org/styles/liberty";
 const CUSTOM_VIEW = process.env.NEXT_PUBLIC_DEFAULT_VIEW;
-const [DEF_LNG, DEF_LAT, DEF_ZOOM] = (CUSTOM_VIEW || "-124,45,2").split(",").map(Number);
-const US_BOUNDS: [[number, number], [number, number]] = [[-180, 18], [-66, 72]];
+const [DEF_LNG, DEF_LAT, DEF_ZOOM] = (CUSTOM_VIEW || "-80.35,34.85,6").split(",").map(Number);
 const MAX_SPAN = 12;
-
-// Census state boundaries from us-atlas 3.0.1, served with the app.
-const US_STYLE: StyleSpecification = {
-  version: 8,
-  sources: {
-    states: {
-      type: "geojson",
-      data: STATE_BOUNDARIES_URL,
-      attribution: "U.S. Census Bureau · us-atlas",
-    },
-  },
-  layers: [
-    { id: "water", type: "background", paint: { "background-color": "#dbe4ee" } },
-    { id: "state-fill", type: "fill", source: "states", paint: { "fill-color": "#f1f3f6" } },
-    { id: "state-border", type: "line", source: "states", paint: { "line-color": "#7b8696", "line-width": 1 } },
-  ],
-};
+const REGION = { w: -85.35, s: 32, e: -75.35, n: 37.7 };
 
 function boundsAround(lng: number, lat: number, d = 0.4): MapBounds {
   return { w: Math.max(-180, lng - d), s: Math.max(-90, lat - d), e: Math.min(180, lng + d), n: Math.min(90, lat + d) };
@@ -61,6 +46,8 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
   /** Open the map on this public site (from /?site=<id>, e.g. a project's "See it on the map" link). */
   initialSite?: { id: string; lat: number; lng: number } | null;
 }) {
+  const locationRequest = useLocationRequest();
+  const listRef = useRef<HTMLElement>(null);
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -71,7 +58,7 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
   const [basicMap, setBasicMap] = useState(false);
   const [bbox, setBbox] = useState<MapBounds>(() => initialSite
     ? boundsAround(initialSite.lng, initialSite.lat)
-    : CUSTOM_VIEW ? boundsAround(DEF_LNG, DEF_LAT) : { w: -180, s: 18, e: -66, n: 72 });
+    : CUSTOM_VIEW ? boundsAround(DEF_LNG, DEF_LAT) : REGION);
   const [center, setCenter] = useState(initialSite ? { lat: initialSite.lat, lng: initialSite.lng } : { lat: DEF_LAT, lng: DEF_LNG });
   const [selectedCats, setSelectedCats] = useState<string[]>([]);
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
@@ -166,15 +153,13 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
           container: mapEl.current,
           style: STYLE_URL,
           center: initialSiteRef.current ? [initialSiteRef.current.lng, initialSiteRef.current.lat] : [DEF_LNG, DEF_LAT],
-          zoom: initialSiteRef.current ? 14 : DEF_ZOOM,
-          ...(!initialSiteRef.current && !CUSTOM_VIEW && {
-            bounds: US_BOUNDS,
-            fitBoundsOptions: { padding: 16 },
-          }),
+          zoom: initialSiteRef.current ? 14 : CUSTOM_VIEW ? DEF_ZOOM : regionalZoom(mapEl.current.clientWidth, mapEl.current.clientHeight),
+          renderWorldCopies: false,
           attributionControl: { compact: true },
         });
         mapRef.current = map;
         if (process.env.NODE_ENV !== "production") (window as unknown as { __icsMap?: MLMap }).__icsMap = map; // dev debugging only
+        map.addControl(new maplibregl.ScaleControl({ unit: "imperial" }), "bottom-left");
         map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
         const sync = () => {
           if (cancelled) return;
@@ -193,15 +178,16 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
           startupTimer = setTimeout(showCanvasMap, 10_000);
           setBasicMap(true);
           try {
-            map.setStyle(US_STYLE, { diff: false });
+            map.setStyle(regionalStyle(STATE_BOUNDARIES_URL), { diff: false });
           } catch {
             showCanvasMap();
           }
         };
         clearTimeout(startupTimer);
         startupTimer = setTimeout(switchToBasicMap, 5_000);
-        map.on("error", () => {
-          if (!ready && !usingBasicMap) switchToBasicMap();
+        map.on("error", (event) => {
+          // A single missing tile or font should not discard the street map.
+          if (!ready && !usingBasicMap && !("sourceId" in event) && !("tile" in event)) switchToBasicMap();
         });
         map.on("load", () => {
           if (cancelled) return;
@@ -213,6 +199,8 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
               paint: { "circle-color": BRAND_NAVY, "circle-opacity": 0.9, "circle-radius": ["step", ["get", "point_count"], 16, 10, 22, 50, 28], "circle-stroke-width": 2, "circle-stroke-color": "#fff" } });
             map.addLayer({ id: "cluster-count", type: "symbol", source: "sites", filter: ["has", "point_count"],
               layout: { "text-field": ["get", "point_count_abbreviated"], "text-size": 13, "text-font": ["Noto Sans Regular"] }, paint: { "text-color": "#fff" } });
+            map.addLayer({ id: "selected-site", type: "circle", source: "sites", filter: ["==", ["get", "id"], ""],
+              paint: { "circle-radius": 21, "circle-color": "#ffffff", "circle-stroke-color": BRAND_NAVY, "circle-stroke-width": 3 } });
             map.addLayer({ id: "points", type: "circle", source: "sites", filter: ["!", ["has", "point_count"]],
               paint: {
                 "circle-radius": 14,
@@ -233,23 +221,20 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
               paint: { "text-color": statusMatch("text"), "text-translate": [12, -12] } });
             map.on("click", "clusters", async (e) => {
               const f = map.queryRenderedFeatures(e.point, { layers: ["clusters"] })[0];
+              if (!f) return;
               const src = map.getSource("sites") as GeoJSONSource;
               const zoom = await src.getClusterExpansionZoom(f.properties.cluster_id as number);
               map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom });
             });
-            map.on("click", "point-labels", (e) => {
-              const id = e.features?.[0]?.properties?.id as string | undefined;
-              if (id) setSelectedId(id);
-            });
-            map.on("click", "points", (e) => {
-              const id = e.features?.[0]?.properties?.id as string | undefined;
-              if (id) setSelectedId(id);
-            });
-            for (const l of ["status-badges", "status-letters"]) {
-              map.on("click", l, (e) => {
-                const id = e.features?.[0]?.properties?.id as string | undefined;
-                if (id) setSelectedId(id);
-              });
+            map.on("click", "points", selectPin);
+            map.on("click", "status-badges", selectPin);
+            function selectPin(e: MapLayerMouseEvent) {
+              const id = e.features?.[0]?.properties?.id;
+              if (id) {
+                setSelectedId(id);
+                setView("list");
+                requestAnimationFrame(() => listRef.current?.scrollTo(0, 0));
+              }
             }
             for (const l of ["clusters", "points", "point-labels", "status-badges"]) {
               map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
@@ -265,6 +250,7 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
             showCanvasMap();
           }
         });
+        map.on("movestart", (event) => { if (event.originalEvent) setGeoMsg(null); });
         map.on("moveend", sync);
       } catch {
         if (!cancelled) showCanvasMap();
@@ -284,6 +270,10 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
     mapRef.current = null;
     pendingCamera.current = null;
   }, [mapFailed]);
+
+  useEffect(() => {
+    if (mapReady) mapRef.current?.setFilter("selected-site", ["==", ["get", "id"], selectedId ?? ""]);
+  }, [mapReady, selectedId]);
 
   // Push data into the map source.
   useEffect(() => {
@@ -319,18 +309,50 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
   const stale = Boolean(error && data);
 
   function flyTo(lng: number, lat: number, zoom = 13) {
+    setCenter({ lat, lng });
     const camera = { center: [lng, lat] as [number, number], zoom };
-    if (mapRef.current && mapReady) mapRef.current.flyTo(camera);
+    if (mapRef.current && mapReady) mapRef.current.flyTo({ ...camera, duration: 650 });
     else {
       if (!mapFailed) pendingCamera.current = camera;
       setBbox(boundsAround(lng, lat, 0.1));
-      setCenter({ lat, lng });
+    }
+  }
+
+  function fitLocations(points: { lat: number; lng: number }[]) {
+    const map = mapRef.current;
+    if (!map || !mapReady || !points.length) return;
+    const lngs = points.map(s => s.lng);
+    const lats = points.map(s => s.lat);
+    setView("map");
+    setGeoMsg(null);
+    map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
+      { padding: 54, maxZoom: 14, duration: 600 });
+  }
+
+  function resetArea() {
+    locationRequest.cancel();
+    searchAbortRef.current?.abort();
+    pendingCamera.current = null;
+    setSelectedId(null);
+    setSearchNote(null);
+    setGeoMsg(null);
+    setHits(null);
+    setQuery("");
+    setView("map");
+    const map = mapRef.current;
+    if (map && mapReady) {
+      map.easeTo({ center: [DEF_LNG, DEF_LAT], zoom: CUSTOM_VIEW ? DEF_ZOOM : regionalZoom(map.getContainer().clientWidth, map.getContainer().clientHeight) });
+    } else {
+      setBbox(CUSTOM_VIEW ? boundsAround(DEF_LNG, DEF_LAT) : REGION);
+      setCenter({ lng: DEF_LNG, lat: DEF_LAT });
     }
   }
 
   async function runSearch(e: React.FormEvent) {
     e.preventDefault();
     if (query.trim().length < 2) return;
+    locationRequest.cancel();
+    setGeoMsg(null);
     const term = query.trim();
     searchAbortRef.current?.abort();
     const controller = new AbortController();
@@ -341,14 +363,18 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
       if (controller.signal.aborted) return;
       if (!res.ok) throw new Error("Search failed");
       const found: PlaceHit[] = body.hits;
+      setGeoMsg(null);
+      setSelectedId(null);
       const zip = found.find((h) => h.kind === "zip");
       if (zip) {
         // A ZIP is a place: go there and let the viewport query list what's nearby.
+        setView("map");
         flyTo(zip.lng, zip.lat, 11);
         setSearchNote(`Showing the area around ZIP ${term}${zip.approximate ? " (approximate location)" : ""}.`);
         setHits(found.filter((h) => h.kind === "site").length ? found.filter((h) => h.kind === "site") : null);
       } else {
         setSearchNote(/^[0-9]{5}$/.test(term) ? `We couldn't locate ZIP ${term}. Try a nearby city or move the map.` : null);
+        if (found.length) fitLocations(found);
         setHits(found);
       }
     } catch {
@@ -359,15 +385,18 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
   }
 
   function nearMe() {
-    if (!navigator.geolocation) return setGeoMsg("Location is not available on this device. Search by ZIP code instead.");
-    setGeoMsg("Finding your location… (used only on this device to move the map)");
-    navigator.geolocation.getCurrentPosition(
+    searchAbortRef.current?.abort();
+    setHits(null);
+    setSearchNote(null);
+    setSelectedId(null);
+    setGeoMsg("Finding your location to search the surrounding map area…");
+    locationRequest.locate(
       (p) => {
-        setGeoMsg("Showing help near you, closest first.");
-        flyTo(p.coords.longitude, p.coords.latitude, 12);
+        setGeoMsg(`Centered on your location (±${Math.round(p.coords.accuracy)} m). Closest sites first.`);
+        flyTo(p.coords.longitude, p.coords.latitude, 11);
         setView("list"); // on phones, the nearest-first list is the fastest way to help
       },
-      () => setGeoMsg("Location permission denied. Search by city, county or ZIP instead."),
+      message => setGeoMsg(`${message} Search by city, county or ZIP instead.`),
       { timeout: 10_000, maximumAge: 60_000 },
     );
   }
@@ -389,7 +418,12 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
         <div className="flex flex-wrap gap-2">
           <form onSubmit={runSearch} role="search" className="flex min-w-0 basis-full gap-2 sm:basis-auto sm:min-w-[16rem] sm:flex-1">
             <label htmlFor="q" className="sr-only">Search by city, county, ZIP or address</label>
-            <input id="q" className="input" placeholder="City, county, ZIP or address" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input id="q" className="input" placeholder="City, county, ZIP or address" value={query} onChange={(e) => {
+              searchAbortRef.current?.abort();
+              setHits(null);
+              setSearchNote(null);
+              setQuery(e.target.value);
+            }} />
             <button className="btn btn-primary" type="submit">Search</button>
           </form>
           <button type="button" className="btn btn-attention w-full whitespace-nowrap sm:w-auto" onClick={nearMe}>
@@ -407,7 +441,7 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
               <ul className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Search results">
                 {hits.map((h) => (
                   <li key={h.id} className="flex-none">
-                    <button className="btn btn-secondary whitespace-nowrap text-sm" onClick={() => { setHits(null); setSelectedId(h.id); flyTo(h.lng, h.lat); }}>
+                    <button className="btn btn-secondary whitespace-nowrap text-sm" onClick={() => { setView("list"); setHits(null); setSelectedId(h.id); flyTo(h.lng, h.lat); }}>
                       {h.name} <span className="text-muted">{h.label}</span>
                     </button>
                   </li>
@@ -416,30 +450,36 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
             )}
           </div>
         )}
-        <details className="mt-1">
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
-            Filters{selectedCats.length ? ` (${selectedCats.length})` : ""}{confirmedOnly ? " · confirmed only" : ""}
-          </summary>
-          <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Resource categories">
-            {categories.map((c) => (
-              <button key={c.code} type="button" aria-pressed={selectedCats.includes(c.code)} onClick={() => toggleCat(c.code)}
-                className={`badge min-h-11 flex-none cursor-pointer whitespace-nowrap border px-3 text-sm sm:min-h-9 ${selectedCats.includes(c.code) ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface"}`}>
-                {c.label}
-              </button>
-            ))}
-          </div>
-          <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" checked={confirmedOnly} onChange={(e) => setConfirmedOnly(e.target.checked)} />
-            Only show confirmed availability (excludes unconfirmed and expired listings)
-          </label>
-        </details>
+        <div className="mt-2 flex flex-wrap items-start gap-2">
+          <button className="map-action" type="button" onClick={resetArea}>{CUSTOM_VIEW ? "Home view" : "Carolinas"}</button>
+          {mapReady && (
+            <button className="map-action disabled:opacity-50" type="button" disabled={!sites.length || loading} onClick={() => fitLocations(sites)}>Fit sites</button>
+          )}
+          <details className="min-w-0 open:basis-full">
+            <summary className="map-action flex items-center justify-center gap-1">
+              Filters <span aria-hidden="true">▾</span>{selectedCats.length ? ` (${selectedCats.length})` : ""}{confirmedOnly ? " · confirmed only" : ""}
+            </summary>
+            <div className="mt-2 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap" role="group" aria-label="Resource categories">
+              {categories.map((c) => (
+                <button key={c.code} type="button" aria-pressed={selectedCats.includes(c.code)} onClick={() => toggleCat(c.code)}
+                  className={`badge min-h-11 flex-none cursor-pointer whitespace-nowrap border px-3 text-sm sm:min-h-9 ${selectedCats.includes(c.code) ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface"}`}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={confirmedOnly} onChange={(e) => setConfirmedOnly(e.target.checked)} />
+              Only show confirmed availability (excludes unconfirmed and expired listings)
+            </label>
+          </details>
+        </div>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
           {loading && <span className="text-muted">Loading…</span>}
           {!tooWide && lastSync && !stale && <span className="text-muted">Data as of {fmtTime(lastSync)}</span>}
           {!tooWide && data?.scope === "authenticated" && <span className="badge tone-warn">Signed in: includes restricted listings you are authorized to see</span>}
           {!tooWide && data?.truncated && <span className="badge tone-warn">Showing the {data.sites.length} most recently updated sites — zoom in for all</span>}
           {tooWide && <span className="badge tone-muted">Zoom in or search to find local resources</span>}
-          {basicMap && !mapFailed && <span className="text-muted">Showing U.S. state boundaries. Street details are unavailable.</span>}
+          {basicMap && !mapFailed && <span className="text-muted">Regional map · Street detail unavailable</span>}
           <span className="ml-auto flex gap-1 md:hidden" role="group" aria-label="View">
             <button className={`btn px-3 ${view === "map" ? "btn-primary" : "btn-secondary"}`} onClick={() => setView("map")} aria-pressed={view === "map"}>Map</button>
             <button className={`btn px-3 ${view === "list" ? "btn-primary" : "btn-secondary"}`} onClick={() => setView("list")} aria-pressed={view === "list"}>List</button>
@@ -456,30 +496,33 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
 
       {/* Fixed height on larger screens so the map key and list scroll inside the map area. */}
       <div className="relative flex min-h-0 flex-1 md:h-[78vh] md:min-h-[30rem] md:flex-none">
-        <div className={`${view === "map" ? "flex" : "hidden"} relative min-h-[55vh] flex-1 md:flex`}>
+        {/* Preserve camera dimensions when switching to the phone list. */}
+        <div className={`flex flex-1 max-md:h-[55vh] ${view === "map" ? "relative" : "absolute inset-x-0 invisible md:relative md:visible"}`}>
           <MapLegend serviceTypes={serviceTypes} selected={selectedServices} onToggle={toggleService} onReset={() => setSelectedServices([])} />
           <div className="relative min-w-0 flex-1">
             {!mapReady && <BasicResourceMap bounds={bbox} sites={sites} selectedId={selectedId} />}
             {!mapFailed && (
               // Inline position wins over .maplibregl-map { position: relative } from MapLibre's stylesheet.
-              <div ref={mapEl} tabIndex={-1} style={{ position: "absolute", inset: 0, visibility: mapReady ? "visible" : "hidden" }} role="region" aria-label="Resource map" />
+              <div ref={mapEl} tabIndex={-1} style={{ position: "absolute", inset: 0, visibility: mapReady ? "inherit" : "hidden" }} role="region" aria-label="Resource map" />
             )}
           </div>
         </div>
         <aside
+          ref={listRef}
           aria-label="Resource list"
           className={`${view === "list" ? "block" : "hidden"} relative w-full overflow-y-auto border-l border-line bg-bg md:block md:w-[22rem] md:flex-none xl:w-[26rem] ${stale ? "opacity-70" : ""}`}
         >
           {selected && <SiteDetail site={selected} stale={stale} onClose={() => setSelectedId(null)} />}
           <h2 className="px-2 pt-2 text-sm font-semibold text-muted">
-            {sites.length} site{sites.length === 1 ? "" : "s"} in this area{signedIn ? "" : " (public listings)"}
+            {tooWide ? "Zoom in to see sites" : loading && !data ? "Loading sites…" :
+              <>{sites.length} site{sites.length === 1 ? "" : "s"} in this area{signedIn ? "" : " (public listings)"}</>}
           </h2>
           <ul className="grid gap-1.5 p-2">
             {sites.map((s) => (
               <li key={s.id}>
                 <button
                   className={`card w-full p-2.5 text-left ${s.id === selectedId ? "ring-2 ring-brand" : ""}`}
-                  onClick={() => { setSelectedId(s.id); if (!mapFailed) mapRef.current?.easeTo({ center: [s.lng, s.lat] }); }}
+                  onClick={() => { listRef.current?.scrollTo(0, 0); setGeoMsg(null); setSelectedId(s.id); if (!mapFailed) flyTo(s.lng, s.lat, Math.max(14, mapRef.current?.getZoom() ?? 14)); }}
                 >
                   <div className="flex items-start gap-2">
                   {s.imageId && (
@@ -496,7 +539,7 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
                     {s.visibility !== "PUBLIC" && <span className="badge tone-bad">Restricted</span>}
                     {s.projects.length > 0 && <span className="badge tone-brand">Volunteers needed</span>}
                   </div>
-                  <div className="text-sm text-muted">{s.serviceLabel ? <span className="sr-only">{s.serviceLabel}. </span> : null}{s.orgName} · {[s.city, s.state].filter(Boolean).join(", ")} · {(distanceKm(center.lat, center.lng, s.lat, s.lng) * KM_TO_MI).toFixed(1)} mi</div>
+                  <div className="text-sm text-muted">{s.serviceLabel ? <span className="sr-only">{s.serviceLabel}. </span> : null}{s.orgName} · {[s.city, s.state].filter(Boolean).join(", ")} · {(distanceKm(center.lat, center.lng, s.lat, s.lng) * KM_TO_MI).toFixed(1)} mi from map center</div>
                   <div className="mt-1 flex flex-wrap gap-1">
                     {s.resources.slice(0, 4).map((r) => {
                       const d = displayAvailability(r.reportedStatus as AvailabilityStatus, r.freshness as Freshness);
@@ -510,7 +553,7 @@ export default function ResourceMap({ categories, signedIn, serviceTypes, initia
               </li>
             ))}
             {!loading && sites.length === 0 && !tooWide && (
-              <li className="text-sm text-muted">No listed resources in this area{selectedCats.length || confirmedOnly ? " match your filters" : ""}. Try zooming out or another location. If you need emergency help, call 911; for other help, dial 211.</li>
+              <li className="text-sm text-muted">No listed resources in this area{selectedCats.length || selectedServices.length || confirmedOnly ? " match your filters" : ""}. Try zooming out or another location. If you need emergency help, call 911; for other help, dial 211.</li>
             )}
           </ul>
         </aside>

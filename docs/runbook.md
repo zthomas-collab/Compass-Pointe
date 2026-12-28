@@ -70,6 +70,14 @@ This creates the user if needed and grants the role (idempotent, audited as `ROL
 ## Backup & restore — **UNTESTED**
 Managed PITR with ≥ 14-day retention plus a daily logical dump to a separate account. Quarterly drill: restore to a new instance, run `npm test` against it with `DATABASE_URL`, compare row counts of `staging_sites`, `resources`, `resource_update_events`, `audit_logs`, record timings (RTO/RPO targets 4 h / 15 min in SOP-014).
 
+## Map and location checks
+
+- Open the public map on a phone and a desktop. The default camera frames the Carolinas within the 12-degree resource query limit. A configured `NEXT_PUBLIC_DEFAULT_VIEW` or a public site link takes precedence.
+- Serve over HTTPS for device location and camera access. The browser requests location only after the user asks. The resource API receives the visible bounding box, and map providers receive tile requests for that area. Site editors should verify coordinates before saving them.
+- Test with location allowed and blocked. Check the nearest listing against a known test location, then try a ZIP search. Distances are straight-line miles from the map center.
+- With the street provider blocked, verify the regional notice, site clusters, map key, list and search. With WebGL disabled, verify the basic state outline and list. Neither fallback provides street directions. For street detail, check that the style, tile, glyph and sprite hosts are reachable and included in `MAP_TILE_ORIGINS`.
+- County outlines are simplified 2017 Census reference boundaries. To refresh the bundled GeoJSON, convert the counties object from us-atlas 3.0.1 counties-10m.json with topojson-client 3.1.0, retain FIPS prefixes 37 and 45, round coordinates to five decimals and retain the license in public/maps. City labels are approximate reference points.
+
 ## Offline counters
 
 - Open the counter once with a connection, for the site and event the tablet will be used for. Only counters opened that way work offline.

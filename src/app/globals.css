@@ -78,7 +78,7 @@
   --font-serif: var(--font-serif-face), "Libre Baskerville", Georgia, "Times New Roman", serif;
 }
 
-body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); }
+body { color: var(--ink); font-family: var(--font-sans); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 @layer base { a { color: inherit; } } /* layered so text-* utilities on links win */
 h1, h2 { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.005em; }
@@ -128,6 +128,10 @@ h1, h2 { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.005
 }
 
 /* Blue Ridge Mist */
+body {
+  background: radial-gradient(ellipse at top left, #ffffffb8, transparent 55%),
+    linear-gradient(125deg, var(--cc-background), var(--cc-soft)) fixed;
+}
 body:has(.mist-tools) {
   background: radial-gradient(ellipse at 12% 12%, white, transparent 52%),
     linear-gradient(125deg, var(--cc-soft), #b8cddd 75%, #edf4f8) fixed;
@@ -198,7 +202,20 @@ body:has(.mist-tools) {
   }
 }
 .mist-feature .text-muted { color: #eef6ff; }
-.mist-tools :is(.btn, .input) { border-radius: .7rem; }
+main > :where(div, article, section) > h1:not(.mist-feature),
+main > :where(div, article, section) > header:not(.mist-feature) > h1 {
+  border-inline-start: 4px solid var(--cc-accent);
+  padding-inline-start: .75rem;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+main :where(a.underline) { text-underline-offset: .2em; }
+.mist-header :focus-visible, .mist-feature :focus-visible, .mist-dock :focus-visible {
+  outline-color: white;
+}
+.mist-feature:has(nav)::before {
+  mask-image: linear-gradient(90deg, transparent, #0004);
+}
 .mist-tools .badge { border-radius: 2rem; }
 @media (width < 80rem) {
   html { scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
@@ -256,4 +273,73 @@ body:has(.mist-tools) {
 }
 @media print {
   .mist-dock { display: none; }
+  body, body:has(.mist-tools) { background: white; }
+  .card { box-shadow: none; }
+}
+
+.map-action {
+  min-height: 44px;
+  padding: .5rem .75rem;
+  color: var(--cc-primary);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  box-shadow: 0 3px 10px #10284024;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.map-action:hover { background: var(--cc-soft); }
+
+/* Shared reading surfaces stay opaque over the regional background. */
+.card, .stock-tile {
+  border-radius: .95rem;
+  box-shadow: 0 3px 12px #1028400a;
+}
+.btn, .input { border-radius: .65rem; }
+.btn-primary, .btn-attention { box-shadow: 0 2px 5px #1028401c; }
+button.card:hover, .stock-tile:enabled:hover { border-color: var(--cc-interactive); }
+.counter .stock-tile {
+  overflow-wrap: anywhere;
+  border-top: 3px solid var(--cc-primary);
+}
+.counter .stock-tile[data-selected="true"] { border-top-color: var(--cc-accent); }
+.counter #cart {
+  border-top: 4px solid var(--cc-accent);
+  box-shadow: 0 8px 24px #10284014;
+}
+.counter #cart-title { font-size: 1.55rem; color: var(--cc-primary); }
+.counter #cart input[inputmode="numeric"].tabular-nums { flex: 1 1 4rem; }
+.counter #cart button[type="submit"] { min-height: 3.5rem; }
+.counter #cart :is(li, label) { min-width: 0; }
+.counter #cart :is(li, fieldset) { overflow-wrap: anywhere; }
+
+/* One readable copy when paused, printing, or using reduced motion. */
+.emergency-track { padding-block: .5rem; }
+.emergency-track span[aria-hidden="true"], .emergency-pause { display: none; }
+@keyframes emergency-scroll {
+  to { transform: translateX(-25%); }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .emergency-strip:not(:has(input:checked)) .emergency-track {
+    display: flex;
+    width: max-content;
+    white-space: nowrap;
+    animation: emergency-scroll 22s linear infinite;
+  }
+  .emergency-strip:not(:has(input:checked)) .emergency-track span {
+    display: block;
+    padding-right: 3rem;
+  }
+  .emergency-pause {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    cursor: pointer;
+    border-radius: .5rem;
+  }
+  .emergency-pause:focus-within { outline: 2px solid currentColor; }
+  .emergency-pause input:checked + svg path:first-child,
+  .emergency-pause input:not(:checked) + svg path:last-child { display: none; }
 }

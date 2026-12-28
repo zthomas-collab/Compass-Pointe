@@ -96,9 +96,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <div className="bg-bad-bg">
           <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-center gap-x-6 px-4 sm:px-6">
-            <aside aria-label="Emergency information" className="py-2 text-center text-sm leading-normal text-bad">
-              <strong>Life-threatening emergency? Call 911.</strong> {brand.name} coordinates resources; it does not dispatch help.
-            </aside>
             {(viewAsAdmin || user?.platformRoles.includes("PLATFORM_ADMIN")) && (
               <ViewAsBar
                 viewing={viewAsAdmin ? { name: user?.displayName ?? "a demo account", adminEmail: viewAsAdmin.email } : null}
@@ -141,6 +138,28 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </div>
           </nav>
         </header>
+        <aside aria-label="Emergency information" className="bg-bad-bg text-bad">
+          <div className="emergency-strip mx-auto flex max-w-7xl items-center gap-3 px-3 text-sm">
+            <a href="tel:911" className="shrink-0 py-3 font-bold underline underline-offset-4">Call 911</a>
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <div className="emergency-track">
+                {[0, 1, 2, 3].map(index => (
+                  <span key={index} aria-hidden={index !== 0}>
+                    <strong>Life-threatening emergency? Call 911.</strong>{" "}
+                    {brand.name} coordinates resources and does not dispatch help.
+                  </span>
+                ))}
+              </div>
+            </div>
+            <label className="emergency-pause">
+              <input type="checkbox" className="sr-only" aria-label="Pause emergency notice scrolling" />
+              <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20" fill="currentColor">
+                <path d="M4 3h4v14H4zm8 0h4v14h-4z" />
+                <path d="M5 3l12 7-12 7z" />
+              </svg>
+            </label>
+          </div>
+        </aside>
         <MobileMenu>
           <Link href="/assistance" className={navLink}>Request help</Link>
           <Link href="/learn" className={navLink}>Learn</Link>

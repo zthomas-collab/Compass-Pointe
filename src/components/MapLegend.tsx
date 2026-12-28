@@ -6,26 +6,21 @@ import type { ServiceType } from "@/server/modules/directory";
 import { BRAND_NAVY, CHARCOAL, RESTRICTED, STATUS_FILL } from "./map-shared";
 import { StatusIcon } from "./status-icons";
 
-/**
- * Map key: explains every color and mark used on the map. On larger screens it is a fixed
- * column on the left running the full height of the map. On phones it is a button that opens
- * the same full-height panel over the left side of the map.
- */
 export function MapLegend({ serviceTypes, selected, onToggle, onReset }: { serviceTypes: ServiceType[]; selected: string[]; onToggle: (code: string) => void; onReset: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div
-      className={`z-10 flex flex-col bg-surface text-xs md:static md:w-56 md:flex-none xl:w-64 md:rounded-none md:border-0 md:border-r md:border-line md:shadow-none ${
-        open ? "absolute inset-y-0 left-0 w-[17rem] max-w-[85%] border-r border-line shadow-md" : "absolute left-2 top-2 rounded-md border border-line"
+      className={`z-10 flex flex-col bg-surface text-xs ${
+        open ? "absolute inset-y-0 left-0 w-[17rem] max-w-[85%] border-r border-line shadow-md" : "absolute left-2 top-2 rounded-xl border border-line shadow-md"
       }`}
     >
-      <h2 className="m-0 border-line px-2 md:border-b">
-      <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 text-sm font-bold md:min-h-9 md:cursor-default" aria-expanded={open} aria-controls="map-key" onClick={() => setOpen((v) => !v)}>
+      <h2 className="m-0 border-line px-2 border-b">
+      <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 text-sm font-bold md:min-h-9" aria-expanded={open} aria-controls="map-key" onClick={() => setOpen((v) => !v)}>
         Map key{selected.length ? ` · ${selected.length} type${selected.length === 1 ? "" : "s"} shown` : ""}
-        <span aria-hidden className="md:hidden">{open ? "▾" : "▸"}</span>
+        <span aria-hidden>{open ? "▾" : "▸"}</span>
       </button>
       </h2>
-      <div id="map-key" className={`${open ? "block" : "hidden"} min-h-0 flex-1 overflow-y-auto px-2 pb-3 md:block`}>
+      <div id="map-key" className={`${open ? "block" : "hidden"} min-h-0 flex-1 overflow-y-auto px-2 pb-3`}>
         <h3 className="mt-2 font-bold text-ink">Availability (badge on each pin)</h3>
         <ul className="mt-1 grid gap-1">
           {STATUS_KEY.filter((k) => k.kind !== "unknown").map((k) => (
